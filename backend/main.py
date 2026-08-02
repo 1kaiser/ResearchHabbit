@@ -218,24 +218,54 @@ def s2_raw_id(paper_id: str) -> str:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/search")
-async def search(q: str, page: int = 1, per_page: int = 20, source: str = "oa"):
+async def search(
+    q: str,
+    page: int = 1,
+    per_page: int = 20,
+    source: str = "oa",
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+    sort: str = "relevance",          # relevance | cited | recent
+):
     if source == "s2":
-        data = await s2_get("/paper/search", {
+        params: dict = {
             "query": q,
             "fields": S2_FIELDS,
             "limit": per_page,
             "offset": (page - 1) * per_page,
-        })
+        }
+        if year_from or year_to:
+            params["year"] = f"{year_from or ''}-{year_to or ''}"
+        if sort == "cited":
+            params["sort"] = "citationCount"
+        elif sort == "recent":
+            params["sort"] = "publicationDate:desc"
+        data = await s2_get("/paper/search", params)
         papers = [adapt_s2(p) for p in data.get("data", [])]
         return {"results": papers, "total": data.get("total", len(papers))}
 
     # OpenAlex (default)
-    data = await oa_get("/works", {
+    filters = []
+    if year_from and year_to:
+        filters.append(f"publication_year:{year_from}-{year_to}")
+    elif year_from:
+        filters.append(f"publication_year:>{year_from - 1}")
+    elif year_to:
+        filters.append(f"publication_year:<{year_to + 1}")
+
+    oa_sort = {"cited": "cited_by_count:desc", "recent": "publication_date:desc"}.get(sort, "relevance_score:desc")
+
+    params: dict = {
         "search": q,
         "per-page": per_page,
         "page": page,
         "select": WORK_SELECT,
-    })
+        "sort": oa_sort,
+    }
+    if filters:
+        params["filter"] = ",".join(filters)
+
+    data = await oa_get("/works", params)
     return {
         "results": [adapt_oa(w) for w in data.get("results", [])],
         "total": data.get("meta", {}).get("count", 0),

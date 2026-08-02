@@ -5,6 +5,7 @@ import PaperList from './components/PaperList'
 import PaperDetail from './components/PaperDetail'
 import CitationMap from './components/CitationMap'
 import ViewToggle from './components/ViewToggle'
+import FilterBar from './components/FilterBar'
 import './App.css'
 
 function RabbitLogo() {
@@ -38,6 +39,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [source, setSource] = useState('oa') // 'oa' | 's2'
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null })
 
   const [selected, setSelected] = useState(null)
   const [detailTab, setDetailTab] = useState('references')
@@ -78,7 +80,7 @@ export default function App() {
     })
   }
 
-  async function doSearch(q, src = source) {
+  async function doSearch(q, src = source, filters = searchFilters) {
     const trimmed = q.trim()
     if (!trimmed) return
     setQuery(trimmed)
@@ -89,7 +91,7 @@ export default function App() {
     try {
       const data = trimmed.startsWith('10.')
         ? await api.getByDoi(trimmed, src).then(p => ({ results: [p], total: 1 }))
-        : await api.search(trimmed, 1, src)
+        : await api.search(trimmed, 1, src, filters)
       setResults(data.results)
       setTotal(data.total)
     } catch (e) {
@@ -97,6 +99,11 @@ export default function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  function handleFilterChange(newFilters) {
+    setSearchFilters(newFilters)
+    if (query) doSearch(query, source, newFilters)
   }
 
   function handleSubmit(e) {
@@ -333,6 +340,10 @@ export default function App() {
               </div>
               <ViewToggle view={view} onChange={setView} />
             </div>
+
+            {activeSection === 'search' && (
+              <FilterBar filters={searchFilters} onChange={handleFilterChange} />
+            )}
 
             {error && <div className="error-msg">{error}</div>}
 

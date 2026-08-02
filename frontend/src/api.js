@@ -26,7 +26,8 @@ async function del(path) {
 
 export const api = {
   // source = 'oa' | 's2'
-  search:    (q, page = 1, source = 'oa') => get('/search',    { q, page, per_page: 20, source }),
+  search: (q, page = 1, source = 'oa', filters = {}) =>
+    get('/search', { q, page, per_page: 20, source, ...filters }),
   getByDoi:  (doi, source = 'oa')          => get('/doi',       { doi, source }),
   getPaper:  (id)                           => get(`/paper/${id}`),
   getReferences: (id, page = 1)             => get(`/paper/${id}/references`, { page }),
