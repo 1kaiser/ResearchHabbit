@@ -225,7 +225,8 @@ async def search(
     source: str = "oa",
     year_from: Optional[int] = None,
     year_to: Optional[int] = None,
-    sort: str = "relevance",          # relevance | cited | recent
+    journal: Optional[str] = None,
+    sort: str = "relevance",          # relevance | cited | recent | oldest
 ):
     if source == "s2":
         params: dict = {
@@ -253,7 +254,14 @@ async def search(
     elif year_to:
         filters.append(f"publication_year:<{year_to + 1}")
 
-    oa_sort = {"cited": "cited_by_count:desc", "recent": "publication_date:desc"}.get(sort, "relevance_score:desc")
+    if journal:
+        filters.append(f"primary_location.source.display_name.search:{journal}")
+
+    oa_sort = {
+        "cited":   "cited_by_count:desc",
+        "recent":  "publication_date:desc",
+        "oldest":  "publication_date:asc",
+    }.get(sort, "relevance_score:desc")
 
     params: dict = {
         "search": q,

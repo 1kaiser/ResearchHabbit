@@ -65,11 +65,32 @@
   gap: 3px;
 }
 
+.paper-nick-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0;
+}
+
 .paper-nick {
   font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }
+
+.year-chip {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-radius: 4px;
+  padding: 0 3px;
+  transition: background 0.1s, color 0.1s;
+}
+.year-chip:hover {
+  background: var(--text);
+  color: #fff;
+}
+.year-chip-sm { font-size: 11px; }
 
 .paper-title {
   font-size: 14px;
@@ -78,10 +99,19 @@
   color: var(--text);
 }
 
-.paper-journal {
+.paper-journal-btn {
   font-size: 12px;
   font-style: italic;
   color: var(--blue);
+  text-align: left;
+  border-radius: 4px;
+  padding: 1px 3px;
+  margin-left: -3px;
+  transition: background 0.1s;
+}
+.paper-journal-btn:hover {
+  background: #eff6ff;
+  text-decoration: underline;
 }
 
 .paper-foot {

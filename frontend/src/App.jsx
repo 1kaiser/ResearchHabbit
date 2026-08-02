@@ -6,6 +6,7 @@ import PaperDetail from './components/PaperDetail'
 import CitationMap from './components/CitationMap'
 import ViewToggle from './components/ViewToggle'
 import FilterBar from './components/FilterBar'
+import ActiveFilters from './components/ActiveFilters'
 import './App.css'
 
 function RabbitLogo() {
@@ -39,7 +40,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [source, setSource] = useState('oa') // 'oa' | 's2'
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null })
+  const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, journal: null })
 
   const [selected, setSelected] = useState(null)
   const [detailTab, setDetailTab] = useState('references')
@@ -104,6 +105,18 @@ export default function App() {
   function handleFilterChange(newFilters) {
     setSearchFilters(newFilters)
     if (query) doSearch(query, source, newFilters)
+  }
+
+  function handleYearClick(year) {
+    const f = { ...searchFilters, year_from: year, year_to: year }
+    setSearchFilters(f)
+    if (query) doSearch(query, source, f)
+  }
+
+  function handleJournalClick(journal) {
+    const f = { ...searchFilters, journal }
+    setSearchFilters(f)
+    if (query) doSearch(query, source, f)
   }
 
   function handleSubmit(e) {
@@ -362,12 +375,22 @@ export default function App() {
                 selectedId={selected?.id}
                 onSelect={selectPaper}
                 onSave={toggleSave}
+                onYearClick={activeSection === 'search' ? handleYearClick : null}
+                onJournalClick={activeSection === 'search' ? handleJournalClick : null}
               />
             )}
           </div>
         )}
 
-        {/* ── Detail panel ── */}
+        {/* ── Right panel: Active filters (search) or Paper detail ── */}
+        {!selected && activeSection === 'search' && results.length > 0 && (
+          <ActiveFilters
+            filters={searchFilters}
+            total={total}
+            query={query}
+            onChange={handleFilterChange}
+          />
+        )}
         {selected && (
           <PaperDetail
             paper={selected}

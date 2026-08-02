@@ -3,7 +3,7 @@ import './PaperList.css'
 function nickname(paper) {
   const lastName = (paper.authors[0] || 'Unknown').split(' ').pop()
   const more = paper.authors.length > 1 ? ' et al.' : ''
-  return `${lastName}${more}, ${paper.year || '?'}`
+  return `${lastName}${more}`
 }
 
 function CircleBtn({ saved, onClick }) {
@@ -26,17 +26,30 @@ function OABadge() {
   return <span className="oa-badge">OA</span>
 }
 
-function PaperItemVerbose({ paper, selected, saved, onSelect, onSave }) {
+function PaperItemVerbose({ paper, selected, saved, onSelect, onSave, onYearClick, onJournalClick }) {
   return (
     <div
       className={`paper-card ${selected ? 'paper-card-selected' : ''}`}
       onClick={() => onSelect(paper)}
     >
       <div className="paper-card-body">
-        <div className="paper-nick">{nickname(paper)}</div>
+        <div className="paper-nick-row">
+          <span className="paper-nick">{nickname(paper)},&nbsp;</span>
+          {paper.year && (
+            <button
+              className="year-chip"
+              onClick={e => { e.stopPropagation(); onYearClick(paper.year) }}
+              title={`Filter by ${paper.year}`}
+            >{paper.year}</button>
+          )}
+        </div>
         <div className="paper-title">{paper.title}</div>
         {paper.journal && (
-          <div className="paper-journal">{paper.journal}</div>
+          <button
+            className="paper-journal-btn"
+            onClick={e => { e.stopPropagation(); onJournalClick(paper.journal) }}
+            title={`Filter by ${paper.journal}`}
+          >{paper.journal}</button>
         )}
         <div className="paper-foot">
           {paper.citation_count > 0 && (
@@ -58,14 +71,20 @@ function PaperItemVerbose({ paper, selected, saved, onSelect, onSave }) {
   )
 }
 
-function PaperItemCompact({ paper, selected, saved, onSelect, onSave }) {
+function PaperItemCompact({ paper, selected, saved, onSelect, onSave, onYearClick }) {
   return (
     <div
       className={`paper-card paper-card-compact ${selected ? 'paper-card-selected' : ''}`}
       onClick={() => onSelect(paper)}
     >
       <div className="paper-card-body paper-card-body-row">
-        <span className="paper-nick-compact">{nickname(paper)}</span>
+        <span className="paper-nick-compact">{nickname(paper)},&nbsp;</span>
+        {paper.year && (
+          <button
+            className="year-chip year-chip-sm"
+            onClick={e => { e.stopPropagation(); onYearClick(paper.year) }}
+          >{paper.year}</button>
+        )}
         <span className="paper-title-compact">{paper.title}</span>
       </div>
       <CircleBtn saved={saved} onClick={() => onSave(paper)} />
@@ -73,7 +92,7 @@ function PaperItemCompact({ paper, selected, saved, onSelect, onSave }) {
   )
 }
 
-export default function PaperList({ papers, loading, view, savedIds, selectedId, onSelect, onSave }) {
+export default function PaperList({ papers, loading, view, savedIds, selectedId, onSelect, onSave, onYearClick, onJournalClick }) {
   if (loading) {
     return (
       <div className="paper-list-state">
@@ -104,6 +123,7 @@ export default function PaperList({ papers, loading, view, savedIds, selectedId,
               saved={savedIds.includes(paper.id)}
               onSelect={onSelect}
               onSave={onSave}
+              onYearClick={onYearClick}
             />
           : <PaperItemVerbose
               key={paper.id}
@@ -112,6 +132,8 @@ export default function PaperList({ papers, loading, view, savedIds, selectedId,
               saved={savedIds.includes(paper.id)}
               onSelect={onSelect}
               onSave={onSave}
+              onYearClick={onYearClick}
+              onJournalClick={onJournalClick}
             />
       )}
     </div>
