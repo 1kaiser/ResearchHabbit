@@ -1,0 +1,121 @@
+.paper-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.paper-list-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Paper item base ─────────────────────────────────── */
+.paper-item {
+  position: relative;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.paper-item:hover { background: #f9f8f6; }
+.paper-item.selected { background: #f0eeea; }
+
+.save-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  transition: color 0.12s, background 0.12s;
+}
+
+.save-btn:hover { color: var(--text); background: var(--border); }
+.save-btn.saved { color: var(--green); }
+
+/* ── Compact ─────────────────────────────────────────── */
+.paper-item.compact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 40px 8px 16px;
+}
+
+.paper-compact-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.author-year {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.paper-title-compact {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Verbose ─────────────────────────────────────────── */
+.paper-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.cite-count {
+  font-size: 11px;
+  color: var(--text-3);
+  background: var(--border);
+  padding: 1px 7px;
+  border-radius: 10px;
+}
+
+.paper-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  margin-bottom: 3px;
+  padding-right: 30px;
+}
+
+.paper-journal {
+  font-size: 12px;
+  color: var(--blue);
+  font-style: italic;
+  margin-bottom: 5px;
+}
+
+.paper-abstract {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
