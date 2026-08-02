@@ -5,4 +5,5 @@
   padding: 2px;
   border-radius: 8px;
   flex-shrink: 0;
+  border: 1px solid var(--border);
 }

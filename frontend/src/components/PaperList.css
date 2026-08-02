@@ -1,121 +1,129 @@
 .paper-list {
   flex: 1;
   overflow-y: auto;
+  background: var(--bg);
 }
+.paper-list-compact { background: var(--surface); }
 
-.paper-list-empty {
+.paper-list-state {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
   color: var(--text-3);
-  font-size: 13px;
 }
+.paper-list-empty-text { font-size: 13px; color: var(--text-3); }
 
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 2.5px solid var(--border);
-  border-top-color: var(--text);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ── Paper item base ─────────────────────────────────── */
-.paper-item {
-  position: relative;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+/* ── Card base ─────────────────────────────────────── */
+.paper-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
   cursor: pointer;
-  transition: background 0.1s;
+  transition: background 0.08s;
 }
+.paper-card:hover { background: #fafafa; }
+.paper-card-selected { background: #f5f5f4 !important; border-left: 3px solid var(--text); }
 
-.paper-item:hover { background: #f9f8f6; }
-.paper-item.selected { background: #f0eeea; }
-
-.save-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: flex;
+/* ── Compact card ───────────────────────────────────── */
+.paper-card-compact {
+  padding: 9px 16px;
   align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-  transition: color 0.12s, background 0.12s;
 }
-
-.save-btn:hover { color: var(--text); background: var(--border); }
-.save-btn.saved { color: var(--green); }
-
-/* ── Compact ─────────────────────────────────────────── */
-.paper-item.compact {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 40px 8px 16px;
+.paper-card-body-row {
+  flex-direction: row !important;
+  align-items: baseline;
+  gap: 8px !important;
 }
-
-.paper-compact-main {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1;
-  min-width: 0;
-}
-
-.author-year {
+.paper-nick-compact {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-
 .paper-title-compact {
   font-size: 13px;
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
-/* ── Verbose ─────────────────────────────────────────── */
-.paper-meta {
+/* ── Card body ──────────────────────────────────────── */
+.paper-card-body {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.cite-count {
-  font-size: 11px;
-  color: var(--text-3);
-  background: var(--border);
-  padding: 1px 7px;
-  border-radius: 10px;
+.paper-nick {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .paper-title {
   font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
-  margin-bottom: 3px;
-  padding-right: 30px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--text);
 }
 
 .paper-journal {
   font-size: 12px;
-  color: var(--blue);
   font-style: italic;
-  margin-bottom: 5px;
+  color: var(--blue);
 }
 
-.paper-abstract {
-  font-size: 12px;
-  color: var(--text-2);
-  line-height: 1.5;
+.paper-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cite-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.oa-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--green);
+  background: var(--green-bg);
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  letter-spacing: 0.03em;
+}
+
+/* ── Circle save button ─────────────────────────────── */
+.circle-btn {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.12s, background 0.12s;
+  margin-top: 2px;
+}
+.circle-btn:hover { border-color: var(--green); }
+.circle-btn-saved {
+  background: var(--green);
+  border-color: var(--green);
 }
