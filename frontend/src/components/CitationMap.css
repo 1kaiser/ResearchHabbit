@@ -20,10 +20,12 @@
   gap: 4px;
 }
 
-.map-controls .icon-btn {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+.map-ctrl-btn {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-sm) !important;
+  width: 32px !important;
+  height: 32px !important;
 }
 
 .map-legend {
@@ -33,7 +35,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: rgba(255,255,255,0.9);
+  background: rgba(255,255,255,0.92);
+  backdrop-filter: blur(4px);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 12px;
@@ -44,7 +47,7 @@
 .legend-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .legend-dot {
@@ -60,20 +63,26 @@
   color: #fff;
   border-radius: 8px;
   padding: 8px 12px;
-  max-width: 280px;
+  max-width: 290px;
   pointer-events: none;
   z-index: 100;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+  animation: tooltip-in 0.12s ease-out;
+}
+
+@keyframes tooltip-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 .tooltip-title {
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.4;
   margin-bottom: 4px;
 }
 
 .tooltip-meta {
   font-size: 11px;
-  opacity: 0.75;
+  opacity: 0.7;
 }
