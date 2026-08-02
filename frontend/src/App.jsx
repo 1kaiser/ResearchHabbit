@@ -37,6 +37,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [source, setSource] = useState('oa') // 'oa' | 's2'
+  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   const [selected, setSelected] = useState(null)
   const [detailTab, setDetailTab] = useState('references')
@@ -180,6 +181,11 @@ export default function App() {
     <div className="app">
       {/* ── Topbar ── */}
       <header className="topbar">
+        <button className="sidebar-toggle icon-btn" onClick={() => setSidebarOpen(v => !v)} title="Toggle sidebar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>
+          </svg>
+        </button>
         <button className="topbar-brand" onClick={() => { setActiveSection('home'); setSelected(null) }}>
           <RabbitLogo />
           <span className="brand-name">ResearchHabbit</span>
@@ -243,6 +249,7 @@ export default function App() {
 
       <div className="main">
         {/* ── Sidebar ── */}
+        <div className={`sidebar-wrapper ${sidebarOpen ? '' : 'sidebar-collapsed'}`}>
         <Sidebar
           collections={collections}
           library={library}
@@ -256,6 +263,7 @@ export default function App() {
             loadLibrary()
           }}
         />
+        </div>
 
         {/* ── Main content ── */}
         {showHome ? (

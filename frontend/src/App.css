@@ -164,6 +164,23 @@
   overflow: hidden;
 }
 
+/* ── Sidebar toggle ─────────────────────────────────── */
+.sidebar-toggle {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.sidebar-toggle:hover { color: var(--text); }
+
+.sidebar-wrapper {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.sidebar-wrapper.sidebar-collapsed {
+  width: 0;
+}
+
 /* ── Home hero ──────────────────────────────────────── */
 .home-hero {
   flex: 1;
