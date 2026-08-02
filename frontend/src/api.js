@@ -25,23 +25,26 @@ async function del(path) {
 }
 
 export const api = {
-  search: (q, page = 1) => get('/search', { q, page, per_page: 20 }),
-  getByDoi: (doi) => get('/doi', { doi }),
-  getPaper: (id) => get(`/paper/${id}`),
-  getReferences: (id, page = 1) => get(`/paper/${id}/references`, { page }),
-  getCitations: (id, page = 1) => get(`/paper/${id}/citations`, { page }),
-  getSimilar: (id) => get(`/paper/${id}/similar`),
+  // source = 'oa' | 's2'
+  search:    (q, page = 1, source = 'oa') => get('/search',    { q, page, per_page: 20, source }),
+  getByDoi:  (doi, source = 'oa')          => get('/doi',       { doi, source }),
+  getPaper:  (id)                           => get(`/paper/${id}`),
+  getReferences: (id, page = 1)             => get(`/paper/${id}/references`, { page }),
+  getCitations:  (id, page = 1)             => get(`/paper/${id}/citations`,  { page }),
+  getSimilar:    (id)                       => get(`/paper/${id}/similar`),
 
-  listLibrary: () => get('/library'),
-  savePaper: (paper, collection_id) => post('/library', { paper, collection_id }),
-  unsavePaper: (id) => del(`/library/${id}`),
+  listLibrary:   ()                         => get('/library'),
+  savePaper:     (paper, collection_id)     => post('/library', { paper, collection_id }),
+  unsavePaper:   (id)                       => del(`/library/${id}`),
 
-  listCollections: () => get('/collections'),
-  createCollection: (name, color) => post('/collections', { name, color }),
-  getCollectionPapers: (id) => get(`/collections/${id}/papers`),
-  addToCollection: (col_id, paper_id) => post(`/collections/${col_id}/papers/${paper_id}`, {}),
+  listCollections:    ()                    => get('/collections'),
+  createCollection:   (name, color)         => post('/collections', { name, color }),
+  getCollectionPapers:(id)                  => get(`/collections/${id}/papers`),
+  addToCollection:    (col_id, paper_id)    => post(`/collections/${col_id}/papers/${paper_id}`, {}),
 
-  getReadingList: () => get('/reading-list'),
-  addToReadingList: (id) => post(`/reading-list/${id}`, {}),
+  getReadingList:        ()   => get('/reading-list'),
+  addToReadingList:      (id) => post(`/reading-list/${id}`, {}),
   removeFromReadingList: (id) => del(`/reading-list/${id}`),
+
+  getSources: () => get('/sources'),
 }

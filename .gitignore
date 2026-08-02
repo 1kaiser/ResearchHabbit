@@ -1,5 +1,6 @@
 backend/.venv/
 backend/library.db
+backend/.env
 backend/__pycache__/
 backend/*.pyc
 frontend/node_modules/

@@ -36,6 +36,7 @@ export default function App() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [source, setSource] = useState('oa') // 'oa' | 's2'
 
   const [selected, setSelected] = useState(null)
   const [detailTab, setDetailTab] = useState('references')
@@ -76,7 +77,7 @@ export default function App() {
     })
   }
 
-  async function doSearch(q) {
+  async function doSearch(q, src = source) {
     const trimmed = q.trim()
     if (!trimmed) return
     setQuery(trimmed)
@@ -86,8 +87,8 @@ export default function App() {
     setActiveSection('search')
     try {
       const data = trimmed.startsWith('10.')
-        ? await api.getByDoi(trimmed).then(p => ({ results: [p], total: 1 }))
-        : await api.search(trimmed)
+        ? await api.getByDoi(trimmed, src).then(p => ({ results: [p], total: 1 }))
+        : await api.search(trimmed, 1, src)
       setResults(data.results)
       setTotal(data.total)
     } catch (e) {
@@ -205,6 +206,20 @@ export default function App() {
             onClick={() => showSection('library')}
           >Library</button>
         </nav>
+
+        {/* Source toggle */}
+        <div className="source-toggle">
+          <button
+            className={`source-btn ${source === 'oa' ? 'source-btn-active' : ''}`}
+            onClick={() => { setSource('oa'); if (query) doSearch(query, 'oa') }}
+            title="OpenAlex — 250M+ papers, no key"
+          >OA</button>
+          <button
+            className={`source-btn ${source === 's2' ? 'source-btn-active' : ''}`}
+            onClick={() => { setSource('s2'); if (query) doSearch(query, 's2') }}
+            title="Semantic Scholar — 220M+ papers"
+          >S2</button>
+        </div>
 
         <div className="topbar-right">
           <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>

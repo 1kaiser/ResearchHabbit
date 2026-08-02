@@ -1,20 +1,42 @@
+import asyncio
 import json
+import os
+import time
 import uuid
 import sqlite3
 from contextlib import asynccontextmanager
 from typing import Optional
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+load_dotenv()
+
 OPENALEX = "https://api.openalex.org"
-MAILTO = "21mce312@nith.ac.in"
-DB_PATH = "library.db"
+S2_BASE  = "https://api.semanticscholar.org/graph/v1"
+MAILTO   = "21mce312@nith.ac.in"
+S2_KEY   = os.getenv("S2_API_KEY", "")
+DB_PATH  = "library.db"
+
+# ── S2 rate limiter (1 req/s) ──────────────────────────────────────────────────
+
+_s2_lock = asyncio.Lock()
+_s2_last = 0.0
+
+async def _s2_throttle():
+    global _s2_last
+    async with _s2_lock:
+        now = time.monotonic()
+        gap = 1.05 - (now - _s2_last)
+        if gap > 0:
+            await asyncio.sleep(gap)
+        _s2_last = time.monotonic()
 
 
-# ── DB ────────────────────────────────────────────────────────────────────────
+# ── DB ─────────────────────────────────────────────────────────────────────────
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
@@ -59,7 +81,7 @@ def init_db():
     conn.close()
 
 
-# ── App ───────────────────────────────────────────────────────────────────────
+# ── App ────────────────────────────────────────────────────────────────────────
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -75,11 +97,13 @@ app.add_middleware(
 )
 
 
-# ── OpenAlex helpers ──────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# OpenAlex helpers
+# ═══════════════════════════════════════════════════════════════════════════════
 
 WORK_SELECT = (
     "id,doi,display_name,publication_year,cited_by_count,"
-    "authorships,primary_location,abstract_inverted_index,open_access,concepts"
+    "authorships,primary_location,abstract_inverted_index,open_access,concepts,related_works"
 )
 
 async def oa_get(path: str, params: dict | None = None) -> dict:
@@ -92,7 +116,7 @@ async def oa_get(path: str, params: dict | None = None) -> dict:
         return r.json()
 
 
-def norm_id(raw: str) -> str:
+def norm_oa_id(raw: str) -> str:
     if raw.startswith("https://openalex.org/"):
         return raw.rsplit("/", 1)[-1]
     return raw
@@ -112,8 +136,8 @@ def reconstruct_abstract(inv: dict | None) -> str:
         return ""
 
 
-def adapt(w: dict) -> dict:
-    oa_id = norm_id(w.get("id", ""))
+def adapt_oa(w: dict) -> dict:
+    oa_id = norm_oa_id(w.get("id", ""))
     authors = [
         a["author"]["display_name"]
         for a in w.get("authorships", [])
@@ -126,6 +150,7 @@ def adapt(w: dict) -> dict:
     concepts = [c["display_name"] for c in (w.get("concepts") or [])[:5]]
     return {
         "id": oa_id,
+        "source": "oa",
         "doi": doi,
         "title": w.get("display_name") or w.get("title") or "(no title)",
         "year": w.get("publication_year"),
@@ -135,14 +160,76 @@ def adapt(w: dict) -> dict:
         "abstract": reconstruct_abstract(w.get("abstract_inverted_index")),
         "open_access_url": oa.get("oa_url"),
         "concepts": concepts,
-        "referenced_works": [norm_id(r) for r in w.get("referenced_works", [])],
+        "referenced_works": [norm_oa_id(r) for r in w.get("referenced_works", [])],
     }
 
 
-# ── Search ────────────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# Semantic Scholar helpers
+# ═══════════════════════════════════════════════════════════════════════════════
+
+S2_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,abstract,openAccessPdf,fieldsOfStudy"
+S2_REF_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,openAccessPdf"
+
+async def s2_get(path: str, params: dict | None = None) -> dict:
+    await _s2_throttle()
+    headers = {"x-api-key": S2_KEY} if S2_KEY else {}
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.get(f"{S2_BASE}{path}", params=params or {}, headers=headers)
+        r.raise_for_status()
+        return r.json()
+
+
+def adapt_s2(p: dict) -> dict:
+    if not p:
+        return {}
+    ext = p.get("externalIds") or {}
+    doi = ext.get("DOI", "")
+    authors = [a.get("name", "") for a in (p.get("authors") or [])]
+    j = p.get("journal") or {}
+    journal = j.get("name", "") if isinstance(j, dict) else ""
+    oa = p.get("openAccessPdf") or {}
+    concepts = (p.get("fieldsOfStudy") or [])[:5]
+    s2_id = p.get("paperId", "")
+    return {
+        "id": f"S2:{s2_id}",
+        "source": "s2",
+        "s2_id": s2_id,
+        "doi": doi,
+        "title": p.get("title") or "(no title)",
+        "year": p.get("year"),
+        "citation_count": p.get("citationCount", 0),
+        "authors": authors,
+        "journal": journal,
+        "abstract": p.get("abstract") or "",
+        "open_access_url": oa.get("url") if oa else None,
+        "concepts": concepts,
+        "referenced_works": [],
+    }
+
+
+def s2_raw_id(paper_id: str) -> str:
+    """Strip the S2: prefix if present."""
+    return paper_id.removeprefix("S2:")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Search
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/search")
-async def search(q: str, page: int = 1, per_page: int = 20):
+async def search(q: str, page: int = 1, per_page: int = 20, source: str = "oa"):
+    if source == "s2":
+        data = await s2_get("/paper/search", {
+            "query": q,
+            "fields": S2_FIELDS,
+            "limit": per_page,
+            "offset": (page - 1) * per_page,
+        })
+        papers = [adapt_s2(p) for p in data.get("data", [])]
+        return {"results": papers, "total": data.get("total", len(papers))}
+
+    # OpenAlex (default)
     data = await oa_get("/works", {
         "search": q,
         "per-page": per_page,
@@ -150,39 +237,65 @@ async def search(q: str, page: int = 1, per_page: int = 20):
         "select": WORK_SELECT,
     })
     return {
-        "results": [adapt(w) for w in data.get("results", [])],
+        "results": [adapt_oa(w) for w in data.get("results", [])],
         "total": data.get("meta", {}).get("count", 0),
     }
 
 
-# ── Paper lookup ──────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# DOI lookup
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/doi")
-async def get_by_doi(doi: str):
+async def get_by_doi(doi: str, source: str = "oa"):
     clean = doi.replace("https://doi.org/", "").strip()
+    if source == "s2":
+        data = await s2_get(f"/paper/DOI:{clean}", {"fields": S2_FIELDS})
+        return adapt_s2(data)
     data = await oa_get(f"/works/doi:{clean}")
-    return adapt(data)
+    return adapt_oa(data)
 
 
-# ── References (papers this one cites) ───────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# Paper sub-routes (must be BEFORE /api/paper/{paper_id})
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/paper/{paper_id}/references")
 async def get_references(paper_id: str, page: int = 1, per_page: int = 50):
+    if paper_id.startswith("S2:"):
+        raw = s2_raw_id(paper_id)
+        data = await s2_get(f"/paper/{raw}/references", {
+            "fields": S2_REF_FIELDS,
+            "limit": per_page,
+            "offset": (page - 1) * per_page,
+        })
+        papers = [adapt_s2(item.get("citedPaper", {})) for item in data.get("data", []) if item.get("citedPaper")]
+        return {"results": papers, "total": data.get("offset", 0) + len(papers)}
+
+    # OpenAlex
     work = await oa_get(f"/works/{paper_id}", {"select": "referenced_works"})
-    ref_ids = [norm_id(r) for r in work.get("referenced_works", [])]
+    ref_ids = [norm_oa_id(r) for r in work.get("referenced_works", [])]
     if not ref_ids:
         return {"results": [], "total": 0}
     start = (page - 1) * per_page
     batch = ref_ids[start : start + per_page]
     pipe = "|".join(batch)
     data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
-    return {"results": [adapt(w) for w in data.get("results", [])], "total": len(ref_ids)}
+    return {"results": [adapt_oa(w) for w in data.get("results", [])], "total": len(ref_ids)}
 
-
-# ── Citations (papers that cite this one) ─────────────────────────────────────
 
 @app.get("/api/paper/{paper_id}/citations")
 async def get_citations(paper_id: str, page: int = 1, per_page: int = 50):
+    if paper_id.startswith("S2:"):
+        raw = s2_raw_id(paper_id)
+        data = await s2_get(f"/paper/{raw}/citations", {
+            "fields": S2_REF_FIELDS,
+            "limit": per_page,
+            "offset": (page - 1) * per_page,
+        })
+        papers = [adapt_s2(item.get("citingPaper", {})) for item in data.get("data", []) if item.get("citingPaper")]
+        return {"results": papers, "total": data.get("offset", 0) + len(papers)}
+
     data = await oa_get("/works", {
         "filter": f"cites:{paper_id}",
         "per-page": per_page,
@@ -191,33 +304,50 @@ async def get_citations(paper_id: str, page: int = 1, per_page: int = 50):
         "select": WORK_SELECT,
     })
     return {
-        "results": [adapt(w) for w in data.get("results", [])],
+        "results": [adapt_oa(w) for w in data.get("results", [])],
         "total": data.get("meta", {}).get("count", 0),
     }
 
 
-# ── Similar papers ────────────────────────────────────────────────────────────
-
 @app.get("/api/paper/{paper_id}/similar")
 async def get_similar(paper_id: str, per_page: int = 20):
+    if paper_id.startswith("S2:"):
+        raw = s2_raw_id(paper_id)
+        # S2 doesn't have a direct similar endpoint; use recommended papers
+        try:
+            data = await s2_get(f"/paper/{raw}/recommendations", {
+                "fields": S2_REF_FIELDS,
+                "limit": per_page,
+            })
+            papers = [adapt_s2(p) for p in data.get("recommendedPapers", [])]
+        except Exception:
+            papers = []
+        return {"results": papers, "total": len(papers)}
+
     work = await oa_get(f"/works/{paper_id}", {"select": "related_works"})
-    related = [norm_id(r) for r in (work.get("related_works") or [])[:per_page]]
+    related = [norm_oa_id(r) for r in (work.get("related_works") or [])[:per_page]]
     if not related:
         return {"results": [], "total": 0}
     pipe = "|".join(related)
     data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
-    return {"results": [adapt(w) for w in data.get("results", [])], "total": len(related)}
+    return {"results": [adapt_oa(w) for w in data.get("results", [])], "total": len(related)}
 
 
-# ── Paper by ID (must be AFTER specific sub-routes) ───────────────────────────
+# ── Paper by ID (after sub-routes) ─────────────────────────────────────────────
 
 @app.get("/api/paper/{paper_id}")
 async def get_paper(paper_id: str):
+    if paper_id.startswith("S2:"):
+        raw = s2_raw_id(paper_id)
+        data = await s2_get(f"/paper/{raw}", {"fields": S2_FIELDS})
+        return adapt_s2(data)
     data = await oa_get(f"/works/{paper_id}")
-    return adapt(data)
+    return adapt_oa(data)
 
 
-# ── Library ───────────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# Library
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/library")
 def list_library():
@@ -261,7 +391,9 @@ def unsave_paper(paper_id: str):
     return {"ok": True}
 
 
-# ── Collections ───────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# Collections
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/collections")
 def list_collections():
@@ -312,7 +444,9 @@ def add_to_collection(col_id: str, paper_id: str):
     return {"ok": True}
 
 
-# ── Reading list ──────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+# Reading list
+# ═══════════════════════════════════════════════════════════════════════════════
 
 @app.get("/api/reading-list")
 def get_reading_list():
@@ -340,3 +474,17 @@ def remove_from_reading_list(paper_id: str):
     conn.commit()
     conn.close()
     return {"ok": True}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# S2 status
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/sources")
+def list_sources():
+    return {
+        "sources": [
+            {"id": "oa",  "name": "OpenAlex",          "active": True,         "note": "250M+ papers, no key needed"},
+            {"id": "s2",  "name": "Semantic Scholar",   "active": bool(S2_KEY), "note": "220M+ papers, 1 req/s"},
+        ]
+    }
