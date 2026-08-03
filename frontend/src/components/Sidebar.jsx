@@ -156,6 +156,34 @@ export default function Sidebar({ collections, library, readingList, recentPaper
 
       {/* ── Footer ── */}
       <div className="sidebar-footer">
+        <div className="sidebar-export-row">
+          <a
+            href="/api/library/export/bibtex"
+            download="library.bib"
+            className="sidebar-export-btn"
+            title="Export library as BibTeX"
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            BibTeX
+          </a>
+          <a
+            href="/api/library/export/ris"
+            download="library.ris"
+            className="sidebar-export-btn"
+            title="Export library as RIS (Zotero/Mendeley)"
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            Zotero / RIS
+          </a>
+        </div>
         <a
           href="https://openalex.org"
           target="_blank"

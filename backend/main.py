@@ -133,7 +133,7 @@ app.add_middleware(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 WORK_SELECT = (
-    "id,doi,display_name,publication_year,cited_by_count,"
+    "id,doi,display_name,publication_year,cited_by_count,referenced_works_count,"
     "authorships,primary_location,abstract_inverted_index,open_access,concepts,related_works"
 )
 
@@ -197,6 +197,7 @@ def adapt_oa(w: dict) -> dict:
         "abstract": reconstruct_abstract(w.get("abstract_inverted_index")),
         "open_access_url": oa.get("oa_url"),
         "concepts": concepts,
+        "reference_count": w.get("referenced_works_count", len(w.get("referenced_works", []))),
         "referenced_works": [norm_oa_id(r) for r in w.get("referenced_works", [])],
     }
 
@@ -205,8 +206,8 @@ def adapt_oa(w: dict) -> dict:
 # Semantic Scholar helpers
 # ═══════════════════════════════════════════════════════════════════════════════
 
-S2_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,abstract,openAccessPdf,fieldsOfStudy"
-S2_REF_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,openAccessPdf"
+S2_FIELDS = "paperId,externalIds,title,year,citationCount,referenceCount,authors,journal,abstract,openAccessPdf,fieldsOfStudy"
+S2_REF_FIELDS = "paperId,externalIds,title,year,citationCount,referenceCount,authors,journal,openAccessPdf"
 
 async def s2_get(path: str, params: dict | None = None, ttl: float = _CACHE_TTL_DEFAULT) -> dict:
     key = _cache_key(S2_BASE + path, params or {})
@@ -242,6 +243,7 @@ def adapt_s2(p: dict) -> dict:
         "title": p.get("title") or "(no title)",
         "year": p.get("year"),
         "citation_count": p.get("citationCount", 0),
+        "reference_count": p.get("referenceCount", 0),
         "authors": authors,
         "journal": journal,
         "abstract": p.get("abstract") or "",
@@ -444,8 +446,20 @@ async def get_paper(paper_id: str):
 def list_library():
     conn = get_db()
     rows = conn.execute("SELECT data FROM papers ORDER BY created_at DESC").fetchall()
+    papers = [json.loads(r["data"]) for r in rows]
+    for p in papers:
+        col_rows = conn.execute("SELECT collection_id FROM collection_papers WHERE paper_id=?", (p["id"],)).fetchall()
+        p["collection_ids"] = [r["collection_id"] for r in col_rows]
     conn.close()
-    return [json.loads(r["data"]) for r in rows]
+    return papers
+
+
+@app.get("/api/library/collection-ids/{paper_id}")
+def get_paper_collection_ids(paper_id: str):
+    conn = get_db()
+    rows = conn.execute("SELECT collection_id FROM collection_papers WHERE paper_id=?", (paper_id,)).fetchall()
+    conn.close()
+    return [r["collection_id"] for r in rows]
 
 
 class SaveReq(BaseModel):
@@ -535,6 +549,47 @@ def add_to_collection(col_id: str, paper_id: str):
     return {"ok": True}
 
 
+@app.delete("/api/collections/{col_id}/papers/{paper_id}")
+def remove_from_collection(col_id: str, paper_id: str):
+    conn = get_db()
+    conn.execute("DELETE FROM collection_papers WHERE collection_id=? AND paper_id=?", (col_id, paper_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.get("/api/collections/{col_id}/search")
+async def search_from_collection(col_id: str, page: int = 1, per_page: int = 20):
+    conn = get_db()
+    rows = conn.execute("SELECT paper_id FROM collection_papers WHERE collection_id=?", (col_id,)).fetchall()
+    conn.close()
+    paper_ids = [r["paper_id"] for r in rows][:10]
+    if not paper_ids:
+        return {"results": [], "total": 0}
+    seed_set = set(paper_ids)
+    all_related: set[str] = set()
+    for pid in paper_ids:
+        try:
+            work = await oa_get(f"/works/{pid}", {"select": "related_works"})
+            for rw in (work.get("related_works") or [])[:8]:
+                rid = norm_oa_id(rw)
+                if rid not in seed_set:
+                    all_related.add(rid)
+        except Exception:
+            continue
+    related_list = list(all_related)
+    if not related_list:
+        return {"results": [], "total": 0}
+    offset = (page - 1) * per_page
+    page_ids = related_list[offset:offset + per_page]
+    pipe = "|".join(page_ids)
+    data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
+    return {
+        "results": [adapt_oa(w) for w in data.get("results", [])],
+        "total": len(related_list),
+    }
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Reading list
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -565,6 +620,76 @@ def remove_from_reading_list(paper_id: str):
     conn.commit()
     conn.close()
     return {"ok": True}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Export (BibTeX / RIS)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _papers_to_bibtex(papers: list) -> str:
+    lines = []
+    for p in papers:
+        pid   = p.get("id", "unknown").replace("/", "_").replace(":", "_")
+        year  = p.get("year") or ""
+        title = p.get("title") or ""
+        auth  = " and ".join(p.get("authors") or [])
+        doi   = p.get("doi") or ""
+        jour  = p.get("journal") or ""
+        url   = p.get("open_access_url") or (f"https://doi.org/{doi}" if doi else "")
+        lines.append(f"@article{{{pid},")
+        lines.append(f"  title   = {{{title}}},")
+        lines.append(f"  author  = {{{auth}}},")
+        if year:   lines.append(f"  year    = {{{year}}},")
+        if jour:   lines.append(f"  journal = {{{jour}}},")
+        if doi:    lines.append(f"  doi     = {{{doi}}},")
+        if url:    lines.append(f"  url     = {{{url}}},")
+        lines.append("}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _papers_to_ris(papers: list) -> str:
+    lines = []
+    for p in papers:
+        lines.append("TY  - JOUR")
+        lines.append(f"TI  - {p.get('title') or ''}")
+        for a in (p.get("authors") or []):
+            lines.append(f"AU  - {a}")
+        if p.get("year"):   lines.append(f"PY  - {p['year']}")
+        if p.get("journal"): lines.append(f"JO  - {p['journal']}")
+        if p.get("doi"):    lines.append(f"DO  - {p['doi']}")
+        if p.get("abstract"): lines.append(f"AB  - {p['abstract']}")
+        lines.append("ER  - ")
+        lines.append("")
+    return "\n".join(lines)
+
+
+@app.get("/api/library/export/bibtex")
+def export_library_bibtex():
+    from fastapi.responses import PlainTextResponse
+    conn = get_db()
+    rows = conn.execute("SELECT data FROM papers ORDER BY saved_at DESC").fetchall()
+    conn.close()
+    papers = [json.loads(r["data"]) for r in rows]
+    return PlainTextResponse(
+        content=_papers_to_bibtex(papers),
+        media_type="application/x-bibtex",
+        headers={"Content-Disposition": "attachment; filename=\"library.bib\""},
+    )
+
+
+@app.get("/api/library/export/ris")
+def export_library_ris():
+    from fastapi.responses import PlainTextResponse
+    conn = get_db()
+    rows = conn.execute("SELECT data FROM papers ORDER BY saved_at DESC").fetchall()
+    conn.close()
+    papers = [json.loads(r["data"]) for r in rows]
+    return PlainTextResponse(
+        content=_papers_to_ris(papers),
+        media_type="application/x-research-info-systems",
+        headers={"Content-Disposition": "attachment; filename=\"library.ris\""},
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

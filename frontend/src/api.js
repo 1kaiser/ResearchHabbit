@@ -106,7 +106,10 @@ export const api = {
   listCollections:     ()               => get('/collections'),
   createCollection:    (name, color)    => post('/collections', { name, color }),
   getCollectionPapers: (id)             => get(`/collections/${id}/papers`),
-  addToCollection:     (col_id, paper_id) => post(`/collections/${col_id}/papers/${paper_id}`, {}),
+  addToCollection:        (col_id, paper_id) => post(`/collections/${col_id}/papers/${paper_id}`, {}),
+  removeFromCollection:   (col_id, paper_id) => del(`/collections/${col_id}/papers/${paper_id}`),
+  searchFromCollection:   (col_id, page = 1) => get(`/collections/${col_id}/search`, { page }),
+  getPaperCollectionIds:  (paper_id)         => get(`/library/collection-ids/${encodeURIComponent(paper_id)}`),
 
   getReadingList:        ()   => get('/reading-list'),
   addToReadingList:      (id) => post(`/reading-list/${id}`, {}),
