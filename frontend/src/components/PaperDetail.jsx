@@ -31,8 +31,6 @@ export default function PaperDetail({
   const [noteText, setNoteText] = useState('')
   const [showCollMenu, setShowCollMenu] = useState(false)
   const [showAllAuthors, setShowAllAuthors] = useState(false)
-  const [showPdfModal, setShowPdfModal] = useState(false)
-  const [pdfStatus, setPdfStatus] = useState('idle') // idle | checking | ready | not_pdf | error
   const collMenuRef = useRef(null)
 
   const doi = paper.doi ? `https://doi.org/${paper.doi}` : null
@@ -45,24 +43,7 @@ export default function PaperDetail({
     setPanelTab('article')
     setShowAllAuthors(false)
     setShowCollMenu(false)
-    setShowPdfModal(false)
-    setPdfStatus('idle')
   }, [paper.id])
-
-  useEffect(() => {
-    if (panelTab !== 'pdf' || !oaUrl || pdfStatus !== 'idle') return
-    setPdfStatus('checking')
-    fetch(`/api/proxy-pdf?url=${encodeURIComponent(oaUrl)}`, { method: 'HEAD' })
-      .then(r => setPdfStatus(r.ok ? 'ready' : r.status === 415 ? 'not_pdf' : 'error'))
-      .catch(() => setPdfStatus('error'))
-  }, [panelTab, oaUrl, pdfStatus])
-
-  useEffect(() => {
-    if (!showPdfModal) return
-    const handler = e => { if (e.key === 'Escape') setShowPdfModal(false) }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [showPdfModal])
 
   function saveNote(text) {
     setNoteText(text)
@@ -88,7 +69,6 @@ export default function PaperDetail({
   const citesCount  = paper.citation_count   || 0
 
   return (
-  <>
     <aside className="detail-panel">
       {/* ── Panel tabs: Article | Notes ── */}
       <div className="detail-panel-tabs">
@@ -103,17 +83,6 @@ export default function PaperDetail({
           Notes
           {hasNotes && <span className="detail-notes-dot" />}
         </button>
-        {oaUrl && (
-          <button
-            className={`detail-panel-tab ${panelTab === 'pdf' ? 'detail-panel-tab-active' : ''}`}
-            onClick={() => setPanelTab('pdf')}
-          >
-            PDF
-            <span className="detail-oa-dot" title="Open Access">
-              <svg width="6" height="6" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#16a34a"/></svg>
-            </span>
-          </button>
-        )}
         <div style={{ flex: 1 }} />
         <button className="icon-btn" onClick={onClose} title="Close">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -122,7 +91,7 @@ export default function PaperDetail({
         </button>
       </div>
 
-      <div className={`detail-scroll${panelTab === 'pdf' ? ' pdf-mode' : ''}`}>
+      <div className="detail-scroll">
         {panelTab === 'article' ? (
           <>
             {/* ── Paper header ── */}
@@ -287,55 +256,6 @@ export default function PaperDetail({
               </div>
             )}
           </>
-        ) : panelTab === 'pdf' ? (
-          <div className="pdf-panel">
-            <div className="pdf-panel-toolbar">
-              <span className="pdf-panel-label">Open Access PDF</span>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <a href={oaUrl} target="_blank" rel="noreferrer" className="pdf-ext-link">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                    <polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
-                  </svg>
-                  External
-                </a>
-                {pdfStatus === 'ready' && (
-                  <button className="pdf-expand-btn" onClick={() => setShowPdfModal(true)}>
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-                    </svg>
-                    Expand
-                  </button>
-                )}
-              </div>
-            </div>
-            {pdfStatus === 'checking' && (
-              <div className="pdf-status-msg">
-                <div className="pdf-spinner" />
-                <span>Loading PDF…</span>
-              </div>
-            )}
-            {pdfStatus === 'not_pdf' && (
-              <div className="pdf-status-msg">
-                <p>No direct PDF link available for this paper.</p>
-                <a href={oaUrl} target="_blank" rel="noreferrer" className="pdf-open-btn">Open in Browser ↗</a>
-              </div>
-            )}
-            {pdfStatus === 'error' && (
-              <div className="pdf-status-msg">
-                <p>Could not load PDF.</p>
-                <a href={oaUrl} target="_blank" rel="noreferrer" className="pdf-open-btn">Open in Browser ↗</a>
-              </div>
-            )}
-            {pdfStatus === 'ready' && (
-              <iframe
-                key={oaUrl}
-                className="pdf-iframe"
-                src={`/api/proxy-pdf?url=${encodeURIComponent(oaUrl)}`}
-                title="PDF Viewer"
-              />
-            )}
-          </div>
         ) : (
           <div className="detail-notes-body">
             <textarea
@@ -395,30 +315,5 @@ export default function PaperDetail({
         </div>
       </div>
     </aside>
-
-    {showPdfModal && (
-      <div className="pdf-modal-overlay" onClick={() => setShowPdfModal(false)}>
-        <div className="pdf-modal" onClick={e => e.stopPropagation()}>
-          <div className="pdf-modal-header">
-            <span className="pdf-modal-title">{paper.title}</span>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
-              <a href={oaUrl} target="_blank" rel="noreferrer" className="pdf-ext-link">Open externally ↗</a>
-              <button className="pdf-modal-close" onClick={() => setShowPdfModal(false)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <path d="M18 6 6 18M6 6l12 12"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <iframe
-            key={`modal-${oaUrl}`}
-            className="pdf-modal-iframe"
-            src={`/api/proxy-pdf?url=${encodeURIComponent(oaUrl)}`}
-            title="PDF Viewer Fullscreen"
-          />
-        </div>
-      </div>
-    )}
-  </>
   )
 }
