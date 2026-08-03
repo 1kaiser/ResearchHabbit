@@ -21,6 +21,37 @@ MAILTO   = "21mce312@nith.ac.in"
 S2_KEY   = os.getenv("S2_API_KEY", "")
 DB_PATH  = "library.db"
 
+# ── In-memory response cache ──────────────────────────────────────────────────
+# Key: (url, frozen_params) → (data, expires_at)
+# TTL: 1 h for most endpoints, 5 min for search (more dynamic)
+
+_api_cache: dict[str, tuple[object, float]] = {}
+_CACHE_TTL_DEFAULT = 3600.0   # 1 hour
+_CACHE_TTL_SEARCH  = 300.0    # 5 minutes
+_CACHE_MAX_ENTRIES = 2000     # prune oldest when exceeded
+
+def _cache_key(url: str, params: dict) -> str:
+    return url + "|" + json.dumps(sorted(params.items()))
+
+def _cache_get(key: str):
+    entry = _api_cache.get(key)
+    if entry is None:
+        return None
+    data, expires = entry
+    if time.monotonic() > expires:
+        del _api_cache[key]
+        return None
+    return data
+
+def _cache_set(key: str, data: object, ttl: float = _CACHE_TTL_DEFAULT):
+    if len(_api_cache) >= _CACHE_MAX_ENTRIES:
+        # evict oldest 20%
+        cutoff = sorted(_api_cache.values(), key=lambda x: x[1])[len(_api_cache) // 5][-1]
+        for k in [k for k, (_, exp) in _api_cache.items() if exp <= cutoff]:
+            del _api_cache[k]
+    _api_cache[key] = (data, time.monotonic() + ttl)
+
+
 # ── S2 rate limiter (1 req/s) ──────────────────────────────────────────────────
 
 _s2_lock = asyncio.Lock()
@@ -106,14 +137,20 @@ WORK_SELECT = (
     "authorships,primary_location,abstract_inverted_index,open_access,concepts,related_works"
 )
 
-async def oa_get(path: str, params: dict | None = None) -> dict:
+async def oa_get(path: str, params: dict | None = None, ttl: float = _CACHE_TTL_DEFAULT) -> dict:
     p = {"mailto": MAILTO}
     if params:
         p.update(params)
+    key = _cache_key(OPENALEX + path, p)
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     async with httpx.AsyncClient(timeout=20) as client:
         r = await client.get(f"{OPENALEX}{path}", params=p)
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+    _cache_set(key, data, ttl)
+    return data
 
 
 def norm_oa_id(raw: str) -> str:
@@ -171,13 +208,19 @@ def adapt_oa(w: dict) -> dict:
 S2_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,abstract,openAccessPdf,fieldsOfStudy"
 S2_REF_FIELDS = "paperId,externalIds,title,year,citationCount,authors,journal,openAccessPdf"
 
-async def s2_get(path: str, params: dict | None = None) -> dict:
+async def s2_get(path: str, params: dict | None = None, ttl: float = _CACHE_TTL_DEFAULT) -> dict:
+    key = _cache_key(S2_BASE + path, params or {})
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     await _s2_throttle()
     headers = {"x-api-key": S2_KEY} if S2_KEY else {}
     async with httpx.AsyncClient(timeout=20) as client:
         r = await client.get(f"{S2_BASE}{path}", params=params or {}, headers=headers)
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+    _cache_set(key, data, ttl)
+    return data
 
 
 def adapt_s2(p: dict) -> dict:
@@ -248,7 +291,7 @@ async def search(
             params["sort"] = "citationCount"
         elif sort == "recent":
             params["sort"] = "publicationDate:desc"
-        data = await s2_get("/paper/search", params)
+        data = await s2_get("/paper/search", params, ttl=_CACHE_TTL_SEARCH)
         papers = [adapt_s2(p) for p in data.get("data", [])]
         return {"results": papers, "total": data.get("total", len(papers))}
 
@@ -283,7 +326,7 @@ async def search(
     if filters:
         params["filter"] = ",".join(filters)
 
-    data = await oa_get("/works", params)
+    data = await oa_get("/works", params, ttl=_CACHE_TTL_SEARCH)
     return {
         "results": [adapt_oa(w) for w in data.get("results", [])],
         "total": data.get("meta", {}).get("count", 0),
