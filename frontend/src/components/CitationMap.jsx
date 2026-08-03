@@ -350,7 +350,8 @@ function MapSettingsPanel({ layout, onChange, onClose }) {
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
-export default function CitationMap({ nodes, seedId, onSelect }) {
+export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, expandedIds, loadingIds, onExpand }) {
+  const isExploreMode = !!exploreEdges
   const canvasRef  = useRef(null)
   const rafRef     = useRef(null)
   const layoutRef  = useRef({ nodes: [], xMin: 0, xMax: 1, yMin: 0, yMax: 1 })
@@ -363,10 +364,15 @@ export default function CitationMap({ nodes, seedId, onSelect }) {
   const [tooltip, setTooltip]         = useState(null)
   const [mapLayout, setMapLayout]     = useState(DEFAULT_LAYOUT)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const mapLayoutRef = useRef(mapLayout)
+  const mapLayoutRef    = useRef(mapLayout)
+  const exploreEdgesRef = useRef(exploreEdges)
+  const expandedIdsRef  = useRef(expandedIds)
+  const loadingIdsRef   = useRef(loadingIds)
 
-  // keep ref in sync so RAF closure sees latest layout
-  useEffect(() => { mapLayoutRef.current = mapLayout }, [mapLayout])
+  useEffect(() => { mapLayoutRef.current    = mapLayout    }, [mapLayout])
+  useEffect(() => { exploreEdgesRef.current = exploreEdges; startLoop() }, [exploreEdges])
+  useEffect(() => { expandedIdsRef.current  = expandedIds;  startLoop() }, [expandedIds])
+  useEffect(() => { loadingIdsRef.current   = loadingIds;   startLoop() }, [loadingIds])
 
   // ── Layout rebuild ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -490,45 +496,53 @@ export default function CitationMap({ nodes, seedId, onSelect }) {
     ctx.globalAlpha = 1
 
     // ── Paper edges ──
-    const seed = screens.find(n => n._isSeed)
-    if (seed) {
-      screens.forEach(n => {
-        if (n._isSeed) return
-        const t   = easeOut3(clamp((elapsed - n._delay) / ENTER_DUR, 0, 1))
-        if (t <= 0) return
-        const isHv = n.id === hoverRef.current
-        ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
-        ctx.beginPath()
-        ctx.moveTo(seed.sx, seed.sy)
-        ctx.lineTo(n.sx, n.sy)
-        ctx.strokeStyle = isHv ? C_EDGE_HV : C_EDGE
-        ctx.lineWidth   = (isHv ? 1.5 : 1) * inverse_z
-        ctx.stroke()
+    const screenMap = new Map(screens.map(n => [n.id, n]))
+    const _exploreEdges = exploreEdgesRef.current
+    const _expandedIds  = expandedIdsRef.current
+    const _loadingIds   = loadingIdsRef.current
+    const edgePairs = isExploreMode
+      ? (_exploreEdges || [])
+      : screens.filter(n => !n._isSeed && !n._isAuthor).map(n => ({
+          from: seedId, to: n.id,
+        }))
 
-        // Arrow head (when arrows enabled) — pointing toward seed (citing → cited)
-        if (layout.arrows && t > 0.6) {
-          const dx = seed.sx - n.sx, dy = seed.sy - n.sy
-          const len = Math.hypot(dx, dy)
-          if (len < 1) return
-          const ux = dx / len, uy = dy / len
-          // Tip: slightly inside seed radius
-          const tipX = seed.sx - ux * (seed._r + 2) * inverse_z
-          const tipY = seed.sy - uy * (seed._r + 2) * inverse_z
-          const arrowLen = 8 * inverse_z
-          const arrowW   = 4 * inverse_z
-          const px = -uy, py = ux
-          ctx.beginPath()
-          ctx.moveTo(tipX, tipY)
-          ctx.lineTo(tipX - ux * arrowLen + px * arrowW, tipY - uy * arrowLen + py * arrowW)
-          ctx.lineTo(tipX - ux * arrowLen - px * arrowW, tipY - uy * arrowLen - py * arrowW)
-          ctx.closePath()
-          ctx.fillStyle   = isHv ? C_EDGE_HV : C_EDGE
-          ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
-          ctx.fill()
-        }
-      })
-      ctx.globalAlpha = 1
-    }
+    edgePairs.forEach(({ from, to }) => {
+      const fromN = screenMap.get(from), toN = screenMap.get(to)
+      if (!fromN || !toN) return
+      const tFrom = easeOut3(clamp((elapsed - (fromN._delay || 0)) / ENTER_DUR, 0, 1))
+      const tTo   = easeOut3(clamp((elapsed - (toN._delay   || 0)) / ENTER_DUR, 0, 1))
+      const t     = Math.min(tFrom, tTo)
+      if (t <= 0) return
+      const isHv = toN.id === hoverRef.current || fromN.id === hoverRef.current
+      ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
+      ctx.beginPath()
+      ctx.moveTo(fromN.sx, fromN.sy)
+      ctx.lineTo(toN.sx, toN.sy)
+      ctx.strokeStyle = isHv ? C_EDGE_HV : C_EDGE
+      ctx.lineWidth   = (isHv ? 1.5 : 1) * inverse_z
+      ctx.stroke()
+
+      // Arrow head
+      if (layout.arrows && t > 0.6) {
+        const dx = toN.sx - fromN.sx, dy = toN.sy - fromN.sy
+        const len = Math.hypot(dx, dy)
+        if (len < 1) return
+        const ux = dx / len, uy = dy / len
+        const tipX = toN.sx - ux * (toN._r + 2) * inverse_z
+        const tipY = toN.sy - uy * (toN._r + 2) * inverse_z
+        const arrowLen = 8 * inverse_z, arrowW = 4 * inverse_z
+        const px = -uy, py = ux
+        ctx.beginPath()
+        ctx.moveTo(tipX, tipY)
+        ctx.lineTo(tipX - ux * arrowLen + px * arrowW, tipY - uy * arrowLen + py * arrowW)
+        ctx.lineTo(tipX - ux * arrowLen - px * arrowW, tipY - uy * arrowLen - py * arrowW)
+        ctx.closePath()
+        ctx.fillStyle   = isHv ? C_EDGE_HV : C_EDGE
+        ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
+        ctx.fill()
+      }
+    })
+    ctx.globalAlpha = 1
 
     // ── Nodes ──
     screens.forEach(n => {
@@ -574,6 +588,37 @@ export default function CitationMap({ nodes, seedId, onSelect }) {
         ctx.beginPath()
         ctx.ellipse(sx, sy + s * 0.35, s * 0.6, s * 0.7, 0, 0, Math.PI * 2)  // body
         ctx.fill()
+      } else if (isExploreMode && !n._isSeed && !n._isAuthor) {
+        const isExpanded = _expandedIds?.has(n.id)
+        const isLoading  = _loadingIds?.has(n.id)
+        if (isLoading) {
+          // pulsing teal ring while loading
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed / 300)
+          ctx.strokeStyle = `rgba(20,184,166,${0.5 + 0.4 * pulse})`
+          ctx.lineWidth   = 2 * inverse_z
+          ctx.setLineDash([4 * inverse_z, 4 * inverse_z])
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke()
+          ctx.setLineDash([])
+        } else if (isExpanded) {
+          // expanded: solid dark fill — user already explored it
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2)
+          ctx.fillStyle = '#374151'; ctx.fill()
+        } else {
+          // unexpanded: dashed ring — click to expand
+          ctx.strokeStyle = isHv ? C_HALO : '#6b7280'
+          ctx.lineWidth   = (isHv ? 2 : 1.5) * inverse_z
+          ctx.setLineDash(isHv ? [] : [4 * inverse_z, 3 * inverse_z])
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke()
+          ctx.setLineDash([])
+          // "+" hint on hover
+          if (isHv) {
+            ctx.fillStyle = '#6b7280'
+            ctx.font      = `bold ${r * 1.2 * inverse_z}px ${FONT}`
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText('+', sx, sy)
+          }
+        }
       } else if (n._isSeed) {
         ctx.shadowColor = C_SEED_SHADOW
         ctx.shadowBlur  = 14
@@ -668,7 +713,12 @@ export default function CitationMap({ nodes, seedId, onSelect }) {
   function onClick(e) {
     if (isDragging.current) return
     const n = hitTest(e.clientX, e.clientY)
-    if (n) onSelect(n)
+    if (!n) return
+    if (isExploreMode && !expandedIds?.has(n.id) && onExpand) {
+      onExpand(n)
+    } else {
+      onSelect(n)
+    }
   }
 
   function onWheel(e) {

@@ -12,7 +12,7 @@ const TABS = [
   { key: 'similar',   label: 'Similar' },
 ]
 
-export default function PaperDetail({ paper, tab, detailResults, detailLoading, detailTotal, isSaved, onTabChange, onDrillDown, onSave, onClose }) {
+export default function PaperDetail({ paper, tab, detailResults, detailLoading, detailTotal, isSaved, onTabChange, onDrillDown, onSave, onClose, onExplore }) {
   const doi = paper.doi ? `https://doi.org/${paper.doi}` : null
   const oaUrl = paper.open_access_url
 
@@ -34,6 +34,14 @@ export default function PaperDetail({ paper, tab, detailResults, detailLoading, 
             </button>
           ))}
         </div>
+        {tab === 'similar' && onExplore && (
+          <button
+            className="pill pill-filled"
+            style={{ fontSize: 11, padding: '3px 10px', marginRight: 4 }}
+            onClick={() => onExplore(paper, detailResults)}
+            title="Open interactive exploration map"
+          >Explore Map</button>
+        )}
         <button className="icon-btn" onClick={onClose} title="Close">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <path d="M18 6 6 18M6 6l12 12"/>

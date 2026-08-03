@@ -52,6 +52,10 @@ export default function App() {
   const [activeSection, setActiveSection] = useState('home')
   const [activeCollection, setActiveCollection] = useState(null)
 
+  // ── Explore graph ──
+  // nodes: Map<id, paper>, edges: [{from, to}], expanded: Set<id>, loading: Set<id>
+  const [exploreGraph, setExploreGraph] = useState(null)
+
   const [library, setLibrary] = useState([])
   const [collections, setCollections] = useState([])
   const [readingList, setReadingList] = useState([])
@@ -153,6 +157,57 @@ export default function App() {
     if (selected) loadDetail(selected.id, tab)
   }
 
+  // ── Explore graph actions ──
+  function startExplore(seedPaper, similarPapers) {
+    const nodes = new Map()
+    nodes.set(seedPaper.id, seedPaper)
+    const edges = []
+    similarPapers.forEach(p => {
+      nodes.set(p.id, p)
+      edges.push({ from: seedPaper.id, to: p.id })
+    })
+    setExploreGraph({
+      seedId  : seedPaper.id,
+      nodes,
+      edges,
+      expanded: new Set([seedPaper.id]),
+      loading : new Set(),
+    })
+    setView('map')
+    setActiveSection('explore')
+  }
+
+  async function expandExploreNode(paper) {
+    if (!exploreGraph) return
+    if (exploreGraph.expanded.has(paper.id)) return
+
+    // Mark loading
+    setExploreGraph(g => ({ ...g, loading: new Set([...g.loading, paper.id]) }))
+    try {
+      const data = await api.getSimilar(paper.id)
+      setExploreGraph(g => {
+        const nodes = new Map(g.nodes)
+        const edges = [...g.edges]
+        data.results.forEach(p => {
+          if (!nodes.has(p.id)) nodes.set(p.id, p)
+          // avoid duplicate edges
+          if (!edges.some(e => e.from === paper.id && e.to === p.id))
+            edges.push({ from: paper.id, to: p.id })
+        })
+        const expanded = new Set([...g.expanded, paper.id])
+        const loading  = new Set([...g.loading])
+        loading.delete(paper.id)
+        return { ...g, nodes, edges, expanded, loading }
+      })
+    } catch {
+      setExploreGraph(g => {
+        const loading = new Set([...g.loading])
+        loading.delete(paper.id)
+        return { ...g, loading }
+      })
+    }
+  }
+
   function openDrillDown(paper) {
     setResults(detailResults)
     setTotal(detailTotal)
@@ -188,8 +243,9 @@ export default function App() {
     }
   }
 
-  const showHome = activeSection === 'home'
-  const mapNodes = selected ? [selected, ...detailResults] : results
+  const showHome    = activeSection === 'home'
+  const showExplore = activeSection === 'explore' && exploreGraph
+  const mapNodes    = selected ? [selected, ...detailResults] : results
 
   const sectionLabel = activeSection === 'library' ? 'All Articles'
     : activeSection === 'reading-list' ? 'Reading List'
@@ -286,7 +342,42 @@ export default function App() {
         </div>
 
         {/* ── Main content ── */}
-        {showHome ? (
+        {showExplore ? (
+          <div className="content">
+            <div className="content-toolbar">
+              <div className="content-toolbar-left">
+                <span className="breadcrumb-row">
+                  <span className="bc-badge">{exploreGraph.nodes.size}</span>
+                  <span className="bc-of">papers in explore graph</span>
+                  <span className="bc-arrow">·</span>
+                  <span className="bc-query">
+                    {[...exploreGraph.nodes.values()].find(p => p.id === exploreGraph.seedId)?.title?.slice(0, 50)}…
+                  </span>
+                </span>
+              </div>
+              <button
+                className="pill pill-outline"
+                style={{ fontSize: 12, padding: '3px 12px' }}
+                onClick={() => { setExploreGraph(null); setActiveSection('search') }}
+              >← Back to search</button>
+              <ViewToggle view={view} onChange={setView} />
+            </div>
+            <CitationMap
+              nodes={[...exploreGraph.nodes.values()]}
+              seedId={exploreGraph.seedId}
+              exploreEdges={exploreGraph.edges}
+              expandedIds={exploreGraph.expanded}
+              loadingIds={exploreGraph.loading}
+              onExpand={expandExploreNode}
+              onSelect={p => {
+                addRecent(p)
+                setSelected(p)
+                setDetailTab('similar')
+                loadDetail(p.id, 'similar')
+              }}
+            />
+          </div>
+        ) : showHome ? (
           <div className="home-hero">
             <div className="hero-banner">
               <div className="hero-text">
@@ -427,6 +518,7 @@ export default function App() {
             onDrillDown={openDrillDown}
             onSave={toggleSave}
             onClose={() => setSelected(null)}
+            onExplore={detailTab === 'similar' ? startExplore : null}
           />
         )}
       </div>
