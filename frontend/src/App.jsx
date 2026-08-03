@@ -47,22 +47,18 @@ export default function App() {
   const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, years: [], journal: null })
 
   const [selected, setSelected] = useState(null)
-
-  // diveContext: null = keyword search, otherwise = {type, paper}
   const [diveContext, setDiveContext] = useState(null)
-
   const [view, setView] = useState('verbose') // verbose | compact | split | map
   const [activeSection, setActiveSection] = useState('home')
   const [activeCollection, setActiveCollection] = useState(null)
 
-  // Explore graph
   const [exploreGraph, setExploreGraph] = useState(null)
 
   const [library, setLibrary] = useState([])
   const [collections, setCollections] = useState([])
   const [readingList, setReadingList] = useState([])
   const [recentPapers, setRecentPapers] = useState([])
-  const [recentSearches, setRecentSearches] = useState([]) // [{type, label, paperNick, timestamp}]
+  const [recentSearches, setRecentSearches] = useState([])
 
   const inputRef = useRef(null)
 
@@ -79,37 +75,27 @@ export default function App() {
 
   useEffect(() => { loadLibrary() }, [loadLibrary])
 
-  // ── Derived sets ──
-  const savedIds = useMemo(() => new Set(library.map(p => p.id)), [library])
-  const readingListIds = useMemo(() => new Set(readingList.map(p => p.id)), [readingList])
+  const savedIds          = useMemo(() => new Set(library.map(p => p.id)), [library])
+  const readingListIds    = useMemo(() => new Set(readingList.map(p => p.id)), [readingList])
   const paperCollectionMap = useMemo(() => {
     const map = new Map()
     library.forEach(p => map.set(p.id, p.collection_ids || []))
     return map
   }, [library])
 
-  const isSaved = (id) => savedIds.has(id)
-  const isInReadingList = (id) => readingListIds.has(id)
+  const isSaved             = (id) => savedIds.has(id)
+  const isInReadingList     = (id) => readingListIds.has(id)
   const savedCollectionIdsFor = (id) => paperCollectionMap.get(id) || []
 
   function addRecent(paper) {
-    setRecentPapers(prev => {
-      const filtered = prev.filter(p => p.id !== paper.id)
-      return [paper, ...filtered].slice(0, 12)
-    })
+    setRecentPapers(prev => [paper, ...prev.filter(p => p.id !== paper.id)].slice(0, 12))
   }
-
   function addRecentSearch(type, paper, qStr) {
-    const entry = {
-      type,
-      paperNick: paper ? nicknameShort(paper) : null,
-      query: qStr || null,
-      timestamp: Date.now(),
-    }
-    setRecentSearches(prev => [entry, ...prev.filter((_, i) => i < 19)])
+    const entry = { type, paperNick: paper ? nicknameShort(paper) : null, query: qStr || null }
+    setRecentSearches(prev => [entry, ...prev.slice(0, 19)])
   }
 
-  // ── Search ──
+  // ── Search ──────────────────────────────────────────────────────────────────
   async function doSearch(q, filters = searchFilters) {
     const trimmed = q.trim()
     if (!trimmed) return
@@ -137,25 +123,22 @@ export default function App() {
     setSearchFilters(newFilters)
     if (query && !diveContext) doSearch(query, newFilters)
   }
-
   function handleYearClick(year) {
     const f = { ...searchFilters, year_from: year, year_to: year, years: [] }
     setSearchFilters(f)
     if (query && !diveContext) doSearch(query, f)
   }
-
   function handleJournalClick(journal) {
     const f = { ...searchFilters, journal }
     setSearchFilters(f)
     if (query && !diveContext) doSearch(query, f)
   }
-
   function handleSubmit(e) {
     e.preventDefault()
     doSearch(inputVal, searchFilters)
   }
 
-  // ── Dive Deeper ── (replaces openDrillDown for PaperDetail "Dive deeper" buttons)
+  // ── Dive Deeper ─────────────────────────────────────────────────────────────
   async function diveDeeper(paper, type) {
     addRecent(paper)
     addRecentSearch(type, paper)
@@ -179,13 +162,13 @@ export default function App() {
     }
   }
 
-  // ── Paper selection ──
+  // ── Selection ───────────────────────────────────────────────────────────────
   function selectPaper(paper) {
     addRecent(paper)
     setSelected(paper)
   }
 
-  // ── Map node click: select + silently grow map with similar papers ──
+  // Map node click: select + silently grow map with similar papers
   async function handleMapSelect(paper) {
     selectPaper(paper)
     try {
@@ -198,7 +181,7 @@ export default function App() {
     } catch {}
   }
 
-  // ── Explore graph ──
+  // ── Explore graph ────────────────────────────────────────────────────────────
   function startExplore(seedPaper, similarPapers) {
     const nodes = new Map()
     nodes.set(seedPaper.id, seedPaper)
@@ -209,8 +192,7 @@ export default function App() {
     })
     setExploreGraph({
       seedId: seedPaper.id,
-      nodes,
-      edges,
+      nodes, edges,
       expanded: new Set([seedPaper.id]),
       loading: new Set(),
     })
@@ -231,54 +213,40 @@ export default function App() {
           if (!edges.some(e => e.from === paper.id && e.to === p.id))
             edges.push({ from: paper.id, to: p.id })
         })
-        const expanded = new Set([...g.expanded, paper.id])
-        const loading = new Set([...g.loading])
-        loading.delete(paper.id)
-        return { ...g, nodes, edges, expanded, loading }
+        return { ...g, nodes, edges, expanded: new Set([...g.expanded, paper.id]), loading: new Set([...g.loading].filter(id => id !== paper.id)) }
       })
     } catch {
-      setExploreGraph(g => {
-        const loading = new Set([...g.loading])
-        loading.delete(paper.id)
-        return { ...g, loading }
-      })
+      setExploreGraph(g => ({ ...g, loading: new Set([...g.loading].filter(id => id !== paper.id)) }))
     }
   }
 
-  // ── Save / Reading List / Collections ──
+  // ── Library actions ──────────────────────────────────────────────────────────
   async function toggleSave(paper) {
-    if (isSaved(paper.id)) {
-      await api.unsavePaper(paper.id)
-    } else {
-      await api.savePaper(paper)
-    }
+    if (isSaved(paper.id)) await api.unsavePaper(paper.id)
+    else await api.savePaper(paper)
     loadLibrary()
   }
-
   async function toggleReadingList(paper) {
     if (isInReadingList(paper.id)) {
       await api.removeFromReadingList(paper.id)
     } else {
-      // Ensure paper is saved first
       if (!isSaved(paper.id)) await api.savePaper(paper)
       await api.addToReadingList(paper.id)
     }
     loadLibrary()
   }
-
   async function addToCollection(paperId, colId) {
     const paper = results.find(p => p.id === paperId) || recentPapers.find(p => p.id === paperId) || selected
     if (paper && !isSaved(paperId)) await api.savePaper(paper)
     await api.addToCollection(colId, paperId)
     loadLibrary()
   }
-
   async function removeFromCollection(paperId, colId) {
     await api.removeFromCollection(colId, paperId)
     loadLibrary()
   }
 
-  // ── Section navigation ──
+  // ── Section navigation ───────────────────────────────────────────────────────
   async function showSection(section, col = null) {
     setActiveSection(section)
     setActiveCollection(col)
@@ -319,29 +287,209 @@ export default function App() {
     }
   }
 
-  // ── Computed ──
+  // ── Computed ─────────────────────────────────────────────────────────────────
   const showHome    = activeSection === 'home'
-  const showExplore = activeSection === 'explore' && exploreGraph
+  const showExplore = activeSection === 'explore' && !!exploreGraph
+  // Map mode: map or split view, not on home page
+  const isMapMode   = (view === 'map' || view === 'split' || showExplore) && !showHome
   const mapNodes    = selected ? [selected, ...results] : results
 
-  const breadcrumbLabel = () => {
-    if (diveContext) {
-      const nick = nicknameShort(diveContext.paper)
-      if (diveContext.type === 'references') return `References of ${nick}`
-      if (diveContext.type === 'citations') return `Cited by ${nick}`
-      return `Similar to ${nick}`
-    }
-    if (activeSection === 'library') return 'All Articles'
-    if (activeSection === 'reading-list') return 'Reading List'
-    if (activeSection === 'recent') return 'Recently Found'
-    if (activeSection === 'collection' && activeCollection) return activeCollection.name
-    if (query) return `"${query}"`
-    return ''
+  // ── Shared: sidebar component ────────────────────────────────────────────────
+  const sidebarEl = (
+    <Sidebar
+      collections={collections}
+      library={library}
+      readingList={readingList}
+      recentPapers={recentPapers}
+      activeSection={activeSection}
+      activeCollection={activeCollection}
+      onSection={showSection}
+      onCreateCollection={async (name, color) => { await api.createCollection(name, color); loadLibrary() }}
+    />
+  )
+
+  // ── Shared: paper detail component ───────────────────────────────────────────
+  const detailEl = selected ? (
+    <PaperDetail
+      paper={selected}
+      isSaved={isSaved(selected.id)}
+      isInReadingList={isInReadingList(selected.id)}
+      collections={collections}
+      savedCollectionIds={savedCollectionIdsFor(selected.id)}
+      onSave={toggleSave}
+      onClose={() => setSelected(null)}
+      onToggleReadingList={toggleReadingList}
+      onAddToCollection={addToCollection}
+      onRemoveFromCollection={removeFromCollection}
+      onDiveDeeper={diveDeeper}
+      onExplore={startExplore}
+    />
+  ) : null
+
+  // ── Shared: toolbar content ───────────────────────────────────────────────────
+  const toolbarContent = (
+    <div className="content-toolbar">
+      <div className="content-toolbar-left">
+        {showExplore ? (
+          <span className="breadcrumb-row">
+            <span className="bc-badge">{exploreGraph.nodes.size}</span>
+            <span className="bc-of">papers · explore</span>
+            <span className="bc-query">
+              {[...exploreGraph.nodes.values()].find(p => p.id === exploreGraph.seedId)?.title?.slice(0, 50)}…
+            </span>
+          </span>
+        ) : (
+          <span className="breadcrumb-row">
+            <span className="bc-badge">{total.toLocaleString()}</span>
+            <span className="bc-of">
+              {diveContext
+                ? (diveContext.type === 'references' ? 'references of' :
+                   diveContext.type === 'citations'  ? 'citations of' : 'similar to')
+                : (activeSection === 'search'       ? 'results for' :
+                   activeSection === 'library'      ? 'all articles' :
+                   activeSection === 'reading-list' ? 'reading list' :
+                   activeSection === 'recent'       ? 'recently found' : 'in')}
+            </span>
+            {diveContext ? (
+              <span className="bc-paper-pill">{nicknameShort(diveContext.paper)}</span>
+            ) : query && activeSection === 'search' ? (
+              <span className="bc-query">{query}</span>
+            ) : activeSection === 'collection' && activeCollection ? (
+              <span className="bc-query">{activeCollection.name}</span>
+            ) : null}
+          </span>
+        )}
+        {showExplore ? (
+          <button
+            className="bc-back-btn"
+            onClick={() => { setExploreGraph(null); setActiveSection('search'); setView('verbose') }}
+          >← Back</button>
+        ) : diveContext ? (
+          <button
+            className="bc-back-btn"
+            onClick={() => {
+              setDiveContext(null)
+              if (query) doSearch(query)
+              else { setResults([]); setActiveSection('home') }
+            }}
+          >← Back</button>
+        ) : null}
+      </div>
+
+      {activeSection === 'collection' && activeCollection && (
+        <button
+          className="pill pill-filled"
+          style={{ fontSize: 12, padding: '4px 14px', flexShrink: 0 }}
+          onClick={() => searchFromCollection(activeCollection)}
+        >Search from Collection</button>
+      )}
+
+      <ViewToggle view={view} onChange={setView} />
+    </div>
+  )
+
+  // ── Map/split mode: full-bleed map with overlay cards ────────────────────────
+  if (isMapMode) {
+    const exploreNodes = showExplore ? [...exploreGraph.nodes.values()] : mapNodes
+    const exploreSeed  = showExplore ? exploreGraph.seedId : selected?.id
+
+    return (
+      <div className="app">
+        <header className="topbar">
+          <button className="sidebar-toggle icon-btn" onClick={() => setSidebarOpen(v => !v)} title="Toggle sidebar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>
+            </svg>
+          </button>
+          <button className="topbar-brand" onClick={() => { setActiveSection('home'); setSelected(null); setView('verbose') }}>
+            <RabbitLogo />
+            <span className="brand-name">ResearchHabbit</span>
+          </button>
+          <form className="topbar-search" onSubmit={handleSubmit}>
+            <span className="topbar-search-icon"><SearchIcon /></span>
+            <input ref={inputRef} className="topbar-search-input" value={inputVal}
+              onChange={e => setInputVal(e.target.value)} placeholder="Title, authors, or keywords…" />
+          </form>
+          <nav className="topbar-nav">
+            <button className={`nav-link ${activeSection === 'search' || activeSection === 'home' ? 'nav-active' : ''}`}
+              onClick={() => { setActiveSection(results.length ? 'search' : 'home'); setSelected(null) }}>Search</button>
+            <button className={`nav-link nav-pill ${activeSection === 'library' ? 'nav-active-pill' : ''}`}
+              onClick={() => showSection('library')}>Library</button>
+          </nav>
+          <div className="topbar-right">
+            <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>
+            <button className="project-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              My Project
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </button>
+            <div className="avatar">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+            </div>
+          </div>
+        </header>
+
+        {/* Toolbar strip above the map */}
+        {toolbarContent}
+        {error && <div className="error-msg">{error}</div>}
+
+        {/* Full-bleed map workspace */}
+        <div className="map-workspace">
+          <CitationMap
+            nodes={exploreNodes}
+            seedId={exploreSeed}
+            exploreEdges={showExplore ? exploreGraph.edges : undefined}
+            expandedIds={showExplore ? exploreGraph.expanded : undefined}
+            loadingIds={showExplore ? exploreGraph.loading : undefined}
+            onExpand={showExplore ? expandExploreNode : undefined}
+            onSelect={showExplore ? p => { addRecent(p); setSelected(p) } : handleMapSelect}
+          />
+
+          {/* Sidebar overlay */}
+          {sidebarOpen && (
+            <div className="map-overlay map-overlay-sidebar">
+              {sidebarEl}
+            </div>
+          )}
+
+          {/* List overlay — only in split mode (not pure map, not explore) */}
+          {view === 'split' && !showExplore && (
+            <div className={`map-overlay map-overlay-list ${sidebarOpen ? '' : 'map-overlay-nosidebar'}`}>
+              <PaperList
+                papers={results}
+                loading={loading}
+                view="compact"
+                savedIds={[...savedIds]}
+                selectedId={selected?.id}
+                onSelect={selectPaper}
+                onSave={toggleSave}
+                onYearClick={activeSection === 'search' && !diveContext ? handleYearClick : null}
+                onJournalClick={activeSection === 'search' && !diveContext ? handleJournalClick : null}
+              />
+            </div>
+          )}
+
+          {/* Detail overlay */}
+          {selected && (
+            <div className="map-overlay map-overlay-detail">
+              {detailEl}
+            </div>
+          )}
+        </div>
+      </div>
+    )
   }
 
+  // ── List / home mode: normal flex layout ─────────────────────────────────────
   return (
     <div className="app">
-      {/* ── Topbar ── */}
       <header className="topbar">
         <button className="sidebar-toggle icon-btn" onClick={() => setSidebarOpen(v => !v)} title="Toggle sidebar">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -352,34 +500,22 @@ export default function App() {
           <RabbitLogo />
           <span className="brand-name">ResearchHabbit</span>
         </button>
-
         <form className="topbar-search" onSubmit={handleSubmit}>
           <span className="topbar-search-icon"><SearchIcon /></span>
-          <input
-            ref={inputRef}
-            className="topbar-search-input"
-            value={inputVal}
-            onChange={e => setInputVal(e.target.value)}
-            placeholder="Title, authors, or keywords…"
-          />
+          <input ref={inputRef} className="topbar-search-input" value={inputVal}
+            onChange={e => setInputVal(e.target.value)} placeholder="Title, authors, or keywords…" />
         </form>
-
         <nav className="topbar-nav">
-          <button
-            className={`nav-link ${activeSection === 'search' || activeSection === 'home' ? 'nav-active' : ''}`}
-            onClick={() => { setActiveSection(results.length ? 'search' : 'home'); setSelected(null) }}
-          >Search</button>
-          <button
-            className={`nav-link nav-pill ${activeSection === 'library' ? 'nav-active-pill' : ''}`}
-            onClick={() => showSection('library')}
-          >Library</button>
+          <button className={`nav-link ${activeSection === 'search' || activeSection === 'home' ? 'nav-active' : ''}`}
+            onClick={() => { setActiveSection(results.length ? 'search' : 'home'); setSelected(null) }}>Search</button>
+          <button className={`nav-link nav-pill ${activeSection === 'library' ? 'nav-active-pill' : ''}`}
+            onClick={() => showSection('library')}>Library</button>
         </nav>
-
         <div className="topbar-right">
           <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>
           <button className="project-btn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
             My Project
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -396,55 +532,11 @@ export default function App() {
       </header>
 
       <div className="main">
-        {/* ── Sidebar ── */}
         <div className={`sidebar-wrapper ${sidebarOpen ? '' : 'sidebar-collapsed'}`}>
-          <Sidebar
-            collections={collections}
-            library={library}
-            readingList={readingList}
-            recentPapers={recentPapers}
-            activeSection={activeSection}
-            activeCollection={activeCollection}
-            onSection={showSection}
-            onCreateCollection={async (name, color) => {
-              await api.createCollection(name, color)
-              loadLibrary()
-            }}
-          />
+          {sidebarEl}
         </div>
 
-        {/* ── Main content ── */}
-        {showExplore ? (
-          <div className="content">
-            <div className="content-toolbar">
-              <div className="content-toolbar-left">
-                <span className="breadcrumb-row">
-                  <span className="bc-badge">{exploreGraph.nodes.size}</span>
-                  <span className="bc-of">papers · explore</span>
-                  <span className="bc-query">
-                    {[...exploreGraph.nodes.values()].find(p => p.id === exploreGraph.seedId)?.title?.slice(0, 50)}…
-                  </span>
-                </span>
-              </div>
-              <button
-                className="pill pill-outline"
-                style={{ fontSize: 12, padding: '3px 12px' }}
-                onClick={() => { setExploreGraph(null); setActiveSection('search') }}
-              >← Back</button>
-              <ViewToggle view={view} onChange={setView} />
-            </div>
-            <CitationMap
-              nodes={[...exploreGraph.nodes.values()]}
-              seedId={exploreGraph.seedId}
-              exploreEdges={exploreGraph.edges}
-              expandedIds={exploreGraph.expanded}
-              loadingIds={exploreGraph.loading}
-              onExpand={expandExploreNode}
-              onSelect={p => { addRecent(p); setSelected(p) }}
-            />
-          </div>
-
-        ) : showHome ? (
+        {showHome ? (
           <div className="home-hero">
             <div className="hero-banner">
               <div className="hero-text">
@@ -452,20 +544,16 @@ export default function App() {
                 <p>Discover, organize, and map academic papers — powered by OpenAlex</p>
                 <form className="hero-search-form" onSubmit={handleSubmit}>
                   <span className="hero-search-icon"><SearchIcon /></span>
-                  <input
-                    className="hero-search-input"
-                    value={inputVal}
+                  <input className="hero-search-input" value={inputVal}
                     onChange={e => setInputVal(e.target.value)}
-                    placeholder="Title, authors, keywords, or DOI…"
-                    autoFocus
-                  />
+                    placeholder="Title, authors, keywords, or DOI…" autoFocus />
                   <button className="pill pill-filled" type="submit">Search</button>
                 </form>
                 <div className="hero-year-row">
                   <span className="hero-year-label">Year</span>
                   {[
-                    { label: 'Any', from: null, to: null },
-                    { label: 'Last 5 yr', from: new Date().getFullYear() - 5, to: new Date().getFullYear() },
+                    { label: 'Any',      from: null, to: null },
+                    { label: 'Last 5 yr',  from: new Date().getFullYear() - 5,  to: new Date().getFullYear() },
                     { label: 'Last 10 yr', from: new Date().getFullYear() - 10, to: new Date().getFullYear() },
                     { label: 'Last 20 yr', from: new Date().getFullYear() - 20, to: new Date().getFullYear() },
                     { label: '2000s', from: 2000, to: 2009 },
@@ -473,9 +561,7 @@ export default function App() {
                   ].map(p => {
                     const isActive = searchFilters.year_from === p.from && searchFilters.year_to === p.to && !(searchFilters.years?.length)
                     return (
-                      <button
-                        key={p.label}
-                        type="button"
+                      <button key={p.label} type="button"
                         className={`hero-year-pill ${isActive ? 'hero-year-pill-active' : ''}`}
                         onClick={() => setSearchFilters(f => ({ ...f, year_from: p.from, year_to: p.to, years: [] }))}
                       >{p.label}</button>
@@ -486,27 +572,17 @@ export default function App() {
               </div>
             </div>
 
-            {/* Recent searches */}
             {recentSearches.length > 0 && (
               <div className="home-recent">
                 <div className="home-section-header">Recent Searches</div>
                 <div className="home-searches-list">
                   {recentSearches.slice(0, 8).map((s, i) => (
-                    <button
-                      key={i}
-                      className="home-search-item"
-                      onClick={() => {
-                        if (s.type === 'search' && s.query) {
-                          setInputVal(s.query)
-                          doSearch(s.query)
-                        }
-                      }}
+                    <button key={i} className="home-search-item"
+                      onClick={() => { if (s.type === 'search' && s.query) { setInputVal(s.query); doSearch(s.query) } }}
                     >
                       <span className="home-search-type-pill">
-                        {s.type === 'references' ? '→ Refs' :
-                         s.type === 'citations' ? '← Cites' :
-                         s.type === 'similar' ? '★ Similar' :
-                         s.type === 'collection' ? '📁' : '⌕'}
+                        {s.type === 'references' ? '→ Refs' : s.type === 'citations' ? '← Cites' :
+                         s.type === 'similar' ? '★ Similar' : s.type === 'collection' ? '📁' : '⌕'}
                       </span>
                       <span className="home-search-label">
                         {s.type === 'search' ? s.query : `${s.type} of ${s.paperNick || s.query}`}
@@ -534,133 +610,29 @@ export default function App() {
 
         ) : (
           <div className="content">
-            {/* Toolbar */}
-            <div className="content-toolbar">
-              <div className="content-toolbar-left">
-                <span className="breadcrumb-row">
-                  <span className="bc-badge">{total.toLocaleString()}</span>
-                  <span className="bc-of">
-                    {diveContext
-                      ? (diveContext.type === 'references' ? 'references of' :
-                         diveContext.type === 'citations' ? 'citations of' : 'similar to')
-                      : (activeSection === 'search' ? 'results for' :
-                         activeSection === 'library' ? 'all articles' :
-                         activeSection === 'reading-list' ? 'reading list' :
-                         activeSection === 'recent' ? 'recently found' : 'in')}
-                  </span>
-                  {diveContext ? (
-                    <span className="bc-paper-pill">{nicknameShort(diveContext.paper)}</span>
-                  ) : query && activeSection === 'search' ? (
-                    <span className="bc-query">{query}</span>
-                  ) : activeSection === 'collection' && activeCollection ? (
-                    <span className="bc-query">{activeCollection.name}</span>
-                  ) : null}
-                </span>
-                {diveContext && (
-                  <button
-                    className="bc-back-btn"
-                    onClick={() => {
-                      setDiveContext(null)
-                      if (query) {
-                        doSearch(query)
-                      } else {
-                        setResults([])
-                        setActiveSection('home')
-                      }
-                    }}
-                  >← Back</button>
-                )}
-              </div>
-
-              {/* Collection-specific: Search from Collection button */}
-              {activeSection === 'collection' && activeCollection && (
-                <button
-                  className="pill pill-filled"
-                  style={{ fontSize: 12, padding: '4px 14px', flexShrink: 0 }}
-                  onClick={() => searchFromCollection(activeCollection)}
-                  title="Find related articles using papers in this collection as seeds"
-                >Search from Collection</button>
-              )}
-
-              <ViewToggle view={view} onChange={setView} />
-            </div>
-
+            {toolbarContent}
             {activeSection === 'search' && !diveContext && (
               <FilterBar filters={searchFilters} onChange={handleFilterChange} />
             )}
-
             {error && <div className="error-msg">{error}</div>}
-
-            {view === 'map' ? (
-              <CitationMap
-                nodes={mapNodes}
-                seedId={selected?.id}
-                onSelect={handleMapSelect}
-              />
-            ) : view === 'split' ? (
-              <div className="split-view">
-                <div className="split-view-list">
-                  <PaperList
-                    papers={results}
-                    loading={loading}
-                    view="compact"
-                    savedIds={[...savedIds]}
-                    selectedId={selected?.id}
-                    onSelect={selectPaper}
-                    onSave={toggleSave}
-                    onYearClick={activeSection === 'search' && !diveContext ? handleYearClick : null}
-                    onJournalClick={activeSection === 'search' && !diveContext ? handleJournalClick : null}
-                  />
-                </div>
-                <div className="split-view-map">
-                  <CitationMap
-                    nodes={mapNodes}
-                    seedId={selected?.id}
-                    onSelect={handleMapSelect}
-                  />
-                </div>
-              </div>
-            ) : (
-              <PaperList
-                papers={results}
-                loading={loading}
-                view={view}
-                savedIds={[...savedIds]}
-                selectedId={selected?.id}
-                onSelect={selectPaper}
-                onSave={toggleSave}
-                onYearClick={activeSection === 'search' && !diveContext ? handleYearClick : null}
-                onJournalClick={activeSection === 'search' && !diveContext ? handleJournalClick : null}
-              />
-            )}
+            <PaperList
+              papers={results}
+              loading={loading}
+              view={view}
+              savedIds={[...savedIds]}
+              selectedId={selected?.id}
+              onSelect={selectPaper}
+              onSave={toggleSave}
+              onYearClick={activeSection === 'search' && !diveContext ? handleYearClick : null}
+              onJournalClick={activeSection === 'search' && !diveContext ? handleJournalClick : null}
+            />
           </div>
         )}
 
-        {/* ── Right panel ── */}
         {!selected && activeSection === 'search' && results.length > 0 && !diveContext && (
-          <ActiveFilters
-            filters={searchFilters}
-            total={total}
-            query={query}
-            onChange={handleFilterChange}
-          />
+          <ActiveFilters filters={searchFilters} total={total} query={query} onChange={handleFilterChange} />
         )}
-        {selected && (
-          <PaperDetail
-            paper={selected}
-            isSaved={isSaved(selected.id)}
-            isInReadingList={isInReadingList(selected.id)}
-            collections={collections}
-            savedCollectionIds={savedCollectionIdsFor(selected.id)}
-            onSave={toggleSave}
-            onClose={() => setSelected(null)}
-            onToggleReadingList={toggleReadingList}
-            onAddToCollection={addToCollection}
-            onRemoveFromCollection={removeFromCollection}
-            onDiveDeeper={diveDeeper}
-            onExplore={startExplore}
-          />
-        )}
+        {selected && detailEl}
       </div>
     </div>
   )

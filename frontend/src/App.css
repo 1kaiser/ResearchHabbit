@@ -164,6 +164,57 @@
   overflow: hidden;
 }
 
+/* ── Map workspace (full-bleed, panels are overlays) ── */
+.map-workspace {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+/* CitationMap fills the workspace absolutely */
+.map-workspace > .citation-map {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Shared base for all overlay cards */
+.map-overlay {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  z-index: 10;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 28px rgba(0,0,0,0.13);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Sidebar overlay — left edge */
+.map-overlay-sidebar {
+  left: 8px;
+  width: var(--sidebar-w);
+}
+
+/* List overlay — next to sidebar */
+.map-overlay-list {
+  left: calc(var(--sidebar-w) + 16px);
+  width: 300px;
+  overflow-y: auto;
+}
+.map-overlay-list.map-overlay-nosidebar {
+  left: 8px;
+}
+
+/* Detail overlay — right edge */
+.map-overlay-detail {
+  right: 8px;
+  width: var(--detail-w);
+}
+
 /* ── Sidebar toggle ─────────────────────────────────── */
 .sidebar-toggle {
   flex-shrink: 0;
