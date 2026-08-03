@@ -43,7 +43,6 @@ export default function App() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
-  const [source, setSource] = useState('oa')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, years: [], journal: null })
 
@@ -111,7 +110,7 @@ export default function App() {
   }
 
   // ── Search ──
-  async function doSearch(q, src = source, filters = searchFilters) {
+  async function doSearch(q, filters = searchFilters) {
     const trimmed = q.trim()
     if (!trimmed) return
     setQuery(trimmed)
@@ -123,8 +122,8 @@ export default function App() {
     addRecentSearch('search', null, trimmed)
     try {
       const data = trimmed.startsWith('10.')
-        ? await api.getByDoi(trimmed, src).then(p => ({ results: [p], total: 1 }))
-        : await api.search(trimmed, 1, src, filters)
+        ? await api.getByDoi(trimmed, 'oa').then(p => ({ results: [p], total: 1 }))
+        : await api.search(trimmed, 1, 'oa', filters)
       setResults(data.results)
       setTotal(data.total)
     } catch (e) {
@@ -136,24 +135,24 @@ export default function App() {
 
   function handleFilterChange(newFilters) {
     setSearchFilters(newFilters)
-    if (query && !diveContext) doSearch(query, source, newFilters)
+    if (query && !diveContext) doSearch(query, newFilters)
   }
 
   function handleYearClick(year) {
     const f = { ...searchFilters, year_from: year, year_to: year, years: [] }
     setSearchFilters(f)
-    if (query && !diveContext) doSearch(query, source, f)
+    if (query && !diveContext) doSearch(query, f)
   }
 
   function handleJournalClick(journal) {
     const f = { ...searchFilters, journal }
     setSearchFilters(f)
-    if (query && !diveContext) doSearch(query, source, f)
+    if (query && !diveContext) doSearch(query, f)
   }
 
   function handleSubmit(e) {
     e.preventDefault()
-    doSearch(inputVal)
+    doSearch(inputVal, searchFilters)
   }
 
   // ── Dive Deeper ── (replaces openDrillDown for PaperDetail "Dive deeper" buttons)
@@ -184,6 +183,19 @@ export default function App() {
   function selectPaper(paper) {
     addRecent(paper)
     setSelected(paper)
+  }
+
+  // ── Map node click: select + silently grow map with similar papers ──
+  async function handleMapSelect(paper) {
+    selectPaper(paper)
+    try {
+      const data = await api.getSimilar(paper.id)
+      setResults(prev => {
+        const ids = new Set(prev.map(p => p.id))
+        const fresh = data.results.filter(p => !ids.has(p.id))
+        return fresh.length ? [...prev, ...fresh] : prev
+      })
+    } catch {}
   }
 
   // ── Explore graph ──
@@ -362,19 +374,6 @@ export default function App() {
             onClick={() => showSection('library')}
           >Library</button>
         </nav>
-
-        <div className="source-toggle">
-          <button
-            className={`source-btn ${source === 'oa' ? 'source-btn-active' : ''}`}
-            onClick={() => { setSource('oa'); if (query && !diveContext) doSearch(query, 'oa') }}
-            title="OpenAlex — 250M+ papers"
-          >OA</button>
-          <button
-            className={`source-btn ${source === 's2' ? 'source-btn-active' : ''}`}
-            onClick={() => { setSource('s2'); if (query && !diveContext) doSearch(query, 's2') }}
-            title="Semantic Scholar — 220M+ papers"
-          >S2</button>
-        </div>
 
         <div className="topbar-right">
           <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>
@@ -596,7 +595,7 @@ export default function App() {
               <CitationMap
                 nodes={mapNodes}
                 seedId={selected?.id}
-                onSelect={selectPaper}
+                onSelect={handleMapSelect}
               />
             ) : view === 'split' ? (
               <div className="split-view">
@@ -617,7 +616,7 @@ export default function App() {
                   <CitationMap
                     nodes={mapNodes}
                     seedId={selected?.id}
-                    onSelect={selectPaper}
+                    onSelect={handleMapSelect}
                   />
                 </div>
               </div>

@@ -475,3 +475,33 @@
   border-bottom: 1px solid #fecaca;
   flex-shrink: 0;
 }
+
+/* ── Responsive ─────────────────────────────────────── */
+@media (max-width: 1100px) {
+  :root { --detail-w: 300px; }
+  .home-recent-list { grid-template-columns: repeat(2, 1fr); }
+  .hero-banner { padding: 36px 32px; }
+  .home-recent { padding: 20px 32px; }
+}
+
+@media (max-width: 860px) {
+  .sidebar-wrapper { width: 0 !important; }
+  .brand-name { display: none; }
+  .project-btn { display: none; }
+  :root { --detail-w: 280px; }
+  .home-recent-list { grid-template-columns: 1fr; }
+  .hero-banner { padding: 28px 20px; }
+  .home-recent { padding: 16px 20px; }
+  .hero-text h1 { font-size: 24px; }
+}
+
+@media (max-width: 640px) {
+  :root { --detail-w: 100vw; }
+  .topbar { gap: 8px; padding: 0 10px; }
+  .topbar-search { display: none; }
+  .content-toolbar { flex-wrap: wrap; gap: 6px; }
+  .split-view { flex-direction: column; }
+  .split-view-list { width: 100%; height: 45%; border-right: none; border-bottom: 1px solid var(--border); }
+  .split-view-map { height: 55%; }
+  .hero-year-row { display: none; }
+}

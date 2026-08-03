@@ -28,6 +28,7 @@ const DEFAULT_LAYOUT = {
   interpolation: 'log',     // 'log' | 'linear'
   logBase:       4,
   arrows:        true,
+  showAuthors:   true,      // show/hide author nodes
 }
 
 // Mode metadata (labels + descriptions — from RR's `layouts` object)
@@ -211,6 +212,7 @@ function buildLayout(nodes, seedId, layout) {
     }
   })
 
+  if (!layout.showAuthors) return { nodes: laid, xMin, xMax, yMin, yMax }
   return { nodes: [...laid, ...authorNodes], xMin, xMax, yMin, yMax }
 }
 
@@ -298,6 +300,15 @@ function MapSettingsPanel({ layout, onChange, onClose }) {
           <button
             className={`msp-toggle ${layout.arrows ? 'msp-toggle-on' : ''}`}
             onClick={() => onChange({ ...layout, arrows: !layout.arrows })}
+          >
+            <span className="msp-toggle-knob" />
+          </button>
+        </div>
+        <div className="msp-adv-row">
+          <span className="msp-adv-label">Show author nodes</span>
+          <button
+            className={`msp-toggle ${layout.showAuthors ? 'msp-toggle-on' : ''}`}
+            onClick={() => onChange({ ...layout, showAuthors: !layout.showAuthors })}
           >
             <span className="msp-toggle-knob" />
           </button>
@@ -671,6 +682,17 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
     return () => ro.disconnect()
   }, [])
 
+  // ── Non-passive wheel (React's onWheel is passive — preventDefault ignored) ──
+  const onWheelRef = useRef(null)
+  onWheelRef.current = onWheel
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const handler = (e) => onWheelRef.current(e)
+    canvas.addEventListener('wheel', handler, { passive: false })
+    return () => canvas.removeEventListener('wheel', handler)
+  }, [])
+
   // ── Hit test ──────────────────────────────────────────────────────────────
   function hitTest(clientX, clientY) {
     const canvas = canvasRef.current
@@ -749,7 +771,6 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
         onClick={onClick}
-        onWheel={onWheel}
       />
 
       {/* ── Settings panel ── */}
