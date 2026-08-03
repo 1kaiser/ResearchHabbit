@@ -28,7 +28,7 @@ const DEFAULT_LAYOUT = {
   interpolation: 'log',     // 'log' | 'linear'
   logBase:       4,
   arrows:        true,
-  showAuthors:   true,      // show/hide author nodes
+  showAuthors:   false,     // show/hide author nodes
 }
 
 // Mode metadata (labels + descriptions — from RR's `layouts` object)
