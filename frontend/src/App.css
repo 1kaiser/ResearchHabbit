@@ -237,6 +237,43 @@
 }
 .hero-search-input::placeholder { color: var(--text-3); }
 
+.hero-year-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 12px;
+  max-width: 560px;
+}
+
+.hero-year-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.hero-year-pill {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--border);
+  background: rgba(255,255,255,0.7);
+  color: var(--text-muted);
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+  white-space: nowrap;
+}
+.hero-year-pill:hover { background: var(--surface); color: var(--text); }
+.hero-year-pill-active {
+  background: var(--text);
+  color: #fff;
+  border-color: var(--text);
+}
+
 .hero-note {
   font-size: 12px;
   color: var(--text-3);

@@ -2,7 +2,11 @@ const BASE = '/api'
 
 async function get(path, params = {}) {
   const url = new URL(BASE + path, window.location.origin)
-  Object.entries(params).forEach(([k, v]) => v != null && url.searchParams.set(k, v))
+  Object.entries(params).forEach(([k, v]) => {
+    if (v == null) return
+    if (Array.isArray(v)) { if (v.length > 0) url.searchParams.set(k, v.join(',')) }
+    else url.searchParams.set(k, v)
+  })
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   return res.json()

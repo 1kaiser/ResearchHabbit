@@ -87,6 +87,20 @@
 
 .year-dash { color: var(--text-3); font-size: 13px; }
 
+.filter-pill-yr {
+  font-variant-numeric: tabular-nums;
+  min-width: 46px;
+  text-align: center;
+}
+
+.filter-years-summary {
+  font-size: 11px;
+  color: var(--blue);
+  font-weight: 500;
+  margin-top: 4px;
+  flex-basis: 100%;
+}
+
 .filter-clear {
   display: inline-flex;
   align-items: center;

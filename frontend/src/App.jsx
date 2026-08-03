@@ -40,7 +40,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [source, setSource] = useState('oa') // 'oa' | 's2'
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, journal: null })
+  const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, years: [], journal: null })
 
   const [selected, setSelected] = useState(null)
   const [detailTab, setDetailTab] = useState('references')
@@ -108,7 +108,7 @@ export default function App() {
   }
 
   function handleYearClick(year) {
-    const f = { ...searchFilters, year_from: year, year_to: year }
+    const f = { ...searchFilters, year_from: year, year_to: year, years: [] }
     setSearchFilters(f)
     if (query) doSearch(query, source, f)
   }
@@ -303,6 +303,30 @@ export default function App() {
                   />
                   <button className="pill pill-filled" type="submit">Search</button>
                 </form>
+
+                {/* Pre-search year filter — set before typing query */}
+                <div className="hero-year-row">
+                  <span className="hero-year-label">Year</span>
+                  {[
+                    { label: 'Any', from: null, to: null },
+                    { label: 'Last 5 yr', from: new Date().getFullYear() - 5, to: new Date().getFullYear() },
+                    { label: 'Last 10 yr', from: new Date().getFullYear() - 10, to: new Date().getFullYear() },
+                    { label: 'Last 20 yr', from: new Date().getFullYear() - 20, to: new Date().getFullYear() },
+                    { label: '2000s', from: 2000, to: 2009 },
+                    { label: '1990s', from: 1990, to: 1999 },
+                  ].map(p => {
+                    const isActive = searchFilters.year_from === p.from && searchFilters.year_to === p.to && (searchFilters.years || []).length === 0
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        className={`hero-year-pill ${isActive ? 'hero-year-pill-active' : ''}`}
+                        onClick={() => setSearchFilters(f => ({ ...f, year_from: p.from, year_to: p.to, years: [] }))}
+                      >{p.label}</button>
+                    )
+                  })}
+                </div>
+
                 <p className="hero-note">250M+ papers · No account needed · Fully free via OpenAlex</p>
               </div>
             </div>

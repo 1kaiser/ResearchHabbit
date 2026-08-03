@@ -225,9 +225,12 @@ async def search(
     source: str = "oa",
     year_from: Optional[int] = None,
     year_to: Optional[int] = None,
+    years: Optional[str] = None,       # comma-separated specific years: "2020,2021,2022"
     journal: Optional[str] = None,
-    sort: str = "relevance",          # relevance | cited | recent | oldest
+    sort: str = "relevance",           # relevance | cited | recent | oldest
 ):
+    year_list = [y.strip() for y in years.split(",") if y.strip().isdigit()] if years else []
+
     if source == "s2":
         params: dict = {
             "query": q,
@@ -235,7 +238,11 @@ async def search(
             "limit": per_page,
             "offset": (page - 1) * per_page,
         }
-        if year_from or year_to:
+        if year_list:
+            # S2 uses a year range — use min-max of selected years
+            ys = sorted(int(y) for y in year_list)
+            params["year"] = f"{ys[0]}-{ys[-1]}"
+        elif year_from or year_to:
             params["year"] = f"{year_from or ''}-{year_to or ''}"
         if sort == "cited":
             params["sort"] = "citationCount"
@@ -247,7 +254,10 @@ async def search(
 
     # OpenAlex (default)
     filters = []
-    if year_from and year_to:
+    if year_list:
+        # pipe-separated OR: publication_year:2020|2021|2022
+        filters.append(f"publication_year:{'|'.join(year_list)}")
+    elif year_from and year_to:
         filters.append(f"publication_year:{year_from}-{year_to}")
     elif year_from:
         filters.append(f"publication_year:>{year_from - 1}")

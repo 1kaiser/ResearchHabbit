@@ -10,35 +10,48 @@ const PRESETS = [
   { label: '2000s', from: 2000, to: 2009 },
   { label: '1990s', from: 1990, to: 1999 },
 ]
+// Clickable individual year chips — current year down 12 years
+const YEAR_CHIPS = Array.from({ length: 12 }, (_, i) => THIS_YEAR - i)
 
 export default function FilterBar({ filters, onChange }) {
   const [open, setOpen] = useState(false)
   const [fromVal, setFromVal] = useState(filters.year_from || '')
   const [toVal, setToVal]     = useState(filters.year_to   || '')
 
-  const activePreset = PRESETS.find(
-    p => p.from === filters.year_from && p.to === filters.year_to
-  )
-  const hasFilter = filters.year_from || filters.year_to
+  const selectedYears = filters.years || []
+  const activePreset  = selectedYears.length === 0
+    ? PRESETS.find(p => p.from === filters.year_from && p.to === filters.year_to)
+    : null
+  const hasFilter = filters.year_from || filters.year_to || selectedYears.length > 0
 
   function applyCustom(e) {
     e.preventDefault()
     const from = fromVal ? parseInt(fromVal) : null
     const to   = toVal   ? parseInt(toVal)   : null
-    onChange({ ...filters, year_from: from, year_to: to })
+    onChange({ ...filters, year_from: from, year_to: to, years: [] })
     setOpen(false)
   }
 
   function applyPreset(p) {
     setFromVal(p.from || '')
     setToVal(p.to || '')
-    onChange({ ...filters, year_from: p.from, year_to: p.to })
+    onChange({ ...filters, year_from: p.from, year_to: p.to, years: [] })
+    setOpen(false)
+  }
+
+  function toggleYear(yr) {
+    const next = selectedYears.includes(yr)
+      ? selectedYears.filter(y => y !== yr)
+      : [...selectedYears, yr]
+    // selecting specific years clears the range preset
+    onChange({ ...filters, years: next, year_from: null, year_to: null })
+    setFromVal(''); setToVal('')
     setOpen(false)
   }
 
   function clearYears() {
     setFromVal(''); setToVal('')
-    onChange({ ...filters, year_from: null, year_to: null })
+    onChange({ ...filters, year_from: null, year_to: null, years: [] })
   }
 
   return (
@@ -54,10 +67,11 @@ export default function FilterBar({ filters, onChange }) {
           <option value="relevance">Relevance</option>
           <option value="cited">Most cited</option>
           <option value="recent">Most recent</option>
+          <option value="oldest">Oldest first</option>
         </select>
       </div>
 
-      {/* Year presets */}
+      {/* Year range presets */}
       <div className="filter-group">
         <span className="filter-label">Year</span>
         <div className="filter-pills">
@@ -97,6 +111,26 @@ export default function FilterBar({ filters, onChange }) {
               Apply
             </button>
           </form>
+        )}
+      </div>
+
+      {/* Individual year multi-select chips */}
+      <div className="filter-group">
+        <span className="filter-label">Pick years</span>
+        <div className="filter-pills">
+          {YEAR_CHIPS.map(yr => (
+            <button
+              key={yr}
+              className={`filter-pill filter-pill-yr ${selectedYears.includes(yr) ? 'filter-pill-active' : ''}`}
+              onClick={() => toggleYear(yr)}
+              title={selectedYears.includes(yr) ? `Remove ${yr}` : `Add ${yr}`}
+            >{yr}</button>
+          ))}
+        </div>
+        {selectedYears.length > 0 && (
+          <div className="filter-years-summary">
+            {selectedYears.sort().join(', ')} selected
+          </div>
         )}
       </div>
 
