@@ -117,6 +117,59 @@ function dataToCanvas(v, vMin, vMax, lo, hi) {
   return lo + ((v - vMin) / (vMax - vMin)) * (hi - lo)
 }
 
+// ── Fit-to-content camera ────────────────────────────────────────────────────
+// Computes the pan/zoom that centers the actual node bounding box in the
+// canvas, instead of always sitting at the identity {x:0,y:0,z:1} transform.
+// Real paper data often clusters tightly (e.g. citation counts within a
+// narrow band once log-compressed), which left the graph looking small and
+// off-center at the default transform — this scales it up and centers it.
+const FIT_PAD  = 70    // breathing room around the content bbox, in canvas px
+const FIT_ZMIN = 0.35  // don't shrink huge/sparse graphs below this
+const FIT_ZMAX = 2.2   // don't zoom in absurdly for a lone node or two
+
+// The map canvas fills its whole workspace, but sidebar/list/detail cards float
+// on top of it (see App.jsx's map-overlay-* elements) and visually cover part
+// of it. Measure whichever of those are actually mounted right now so a fit
+// centers content in the space the user can actually see, not the full canvas.
+function measureOverlayInsets(canvas) {
+  if (!canvas) return { left: 0, right: 0 }
+  const canvasRect = canvas.getBoundingClientRect()
+  const workspace = canvas.closest('.map-workspace')
+  if (!workspace) return { left: 0, right: 0 }
+  let left = 0, right = 0
+  workspace.querySelectorAll(':scope > .map-overlay').forEach(el => {
+    const r = el.getBoundingClientRect()
+    if (r.left - canvasRect.left < 40)      left  = Math.max(left,  r.right - canvasRect.left)
+    if (canvasRect.right - r.right < 40)    right = Math.max(right, canvasRect.right - r.left)
+  })
+  return { left: Math.max(left, 0), right: Math.max(right, 0) }
+}
+
+function fitCameraToNodes(laid, W, H, insetLeft = 0, insetRight = 0) {
+  if (!laid?.length || !W || !H) return { x: 0, y: 0, z: 1 }
+  const lo_x = PAD + 16, hi_x = W - PAD
+  const lo_y = H - PAD - 16, hi_y = PAD + 8
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  laid.forEach(n => {
+    const sx = dataToCanvas(n._nx, 0, 1, lo_x, hi_x)
+    const sy = dataToCanvas(1 - n._ny, 0, 1, lo_y, hi_y)
+    const r  = (n._r || MIN_R) + 20   // leave room for the node's label
+    if (sx - r < minX) minX = sx - r
+    if (sx + r > maxX) maxX = sx + r
+    if (sy - r < minY) minY = sy - r
+    if (sy + r > maxY) maxY = sy + r
+  })
+  const contentW = Math.max(maxX - minX, 1)
+  const contentH = Math.max(maxY - minY, 1)
+  const availW   = Math.max(W - insetLeft - insetRight - FIT_PAD * 2, 1)
+  const availH   = Math.max(H - FIT_PAD * 2, 1)
+  const z  = clamp(Math.min(availW / contentW, availH / contentH), FIT_ZMIN, FIT_ZMAX)
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2
+  // Center within the visible region (between the insets), not the full canvas
+  const visibleCenterX = insetLeft + (W - insetLeft - insetRight) / 2
+  return { x: visibleCenterX - cx * z, y: H / 2 - cy * z, z }
+}
+
 function hashJitter(str, salt = 0) {
   let h = salt * 31
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) & 0xfffffff
@@ -487,10 +540,17 @@ const CitationMap = forwardRef(function CitationMap(
 
   // ── Layout rebuild ────────────────────────────────────────────────────────
   useEffect(() => {
-    layoutRef.current  = buildLayout(nodes, seedId, mapLayout)
+    const built = buildLayout(nodes, seedId, mapLayout)
+    layoutRef.current  = built
     t0Ref.current      = performance.now()
     camRef.current     = { x: 0, y: 0, z: 1 }
-    camTgtRef.current  = { x: 0, y: 0, z: 1 }
+    // Camera eases from identity into the fitted/centered position as the
+    // nodes fade in, instead of snapping straight there.
+    const canvas = canvasRef.current
+    const { left, right } = measureOverlayInsets(canvas)
+    camTgtRef.current = canvas
+      ? fitCameraToNodes(built.nodes, canvas.offsetWidth, canvas.offsetHeight, left, right)
+      : { x: 0, y: 0, z: 1 }
     // Clear any stale pinned tooltip from the previous paper set
     setTooltip(null)
     setTooltipPinned(false)
@@ -1028,7 +1088,14 @@ const CitationMap = forwardRef(function CitationMap(
     startLoop()
   }
 
-  function fitView()  { camTgtRef.current = { x: 0, y: 0, z: 1 }; startLoop() }
+  function fitView() {
+    const canvas = canvasRef.current
+    const { left, right } = measureOverlayInsets(canvas)
+    camTgtRef.current = canvas
+      ? fitCameraToNodes(layoutRef.current.nodes, canvas.offsetWidth, canvas.offsetHeight, left, right)
+      : { x: 0, y: 0, z: 1 }
+    startLoop()
+  }
   function zoomIn()   { camTgtRef.current.z = clamp(camTgtRef.current.z * 1.3, 0.15, 10); startLoop() }
   function zoomOut()  { camTgtRef.current.z = clamp(camTgtRef.current.z * 0.77, 0.15, 10); startLoop() }
 
