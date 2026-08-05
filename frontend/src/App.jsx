@@ -48,6 +48,7 @@ export default function App() {
   const [searchFilters, setSearchFilters] = useState({ sort: 'relevance', year_from: null, year_to: null, years: [], journal: null })
 
   const [selected, setSelected] = useState(null)
+  const [hoveredPaperId, setHoveredPaperId] = useState(null)  // sidebar-list row hover → map node highlight
   const [diveContext, setDiveContext] = useState(null)
   const [view, setView] = useState('verbose') // verbose | compact | split | map
   const [activeSection, setActiveSection] = useState('home')
@@ -516,15 +517,18 @@ export default function App() {
     />
   ) : null
 
-  // Describe one drill-history frame (or the live current state) for a breadcrumb crumb
+  // Describe one drill-history frame (or the live current state) for a breadcrumb crumb.
+  // The count badge's colour carries the meaning that used to be spelled out as text
+  // ("References of" / "Citations of") — blue = references, orange = citations, purple
+  // = the plain search root, violet = similar-to (no dedicated colour requested for it).
   function crumbInfo(frame) {
     if (frame.diveContext) {
-      const verb = frame.diveContext.type === 'references' ? 'References of'
-                 : frame.diveContext.type === 'citations'  ? 'Citations of' : 'Similar to'
-      return { verb, title: nicknameShort(frame.diveContext.paper), count: frame.total }
+      const badgeColor = frame.diveContext.type === 'references' ? 'blue'
+                        : frame.diveContext.type === 'citations'  ? 'orange' : 'violet'
+      return { title: nicknameShort(frame.diveContext.paper), count: frame.total, badgeColor }
     }
-    if (frame.mapDrillSeed) return { verb: null, title: nicknameShort(frame.mapDrillSeed), count: frame.total }
-    return { verb: null, title: query || 'Search results', count: frame.total }
+    if (frame.mapDrillSeed) return { title: nicknameShort(frame.mapDrillSeed), count: frame.total, badgeColor: 'violet' }
+    return { title: query || null, count: frame.total, badgeColor: 'purple' }
   }
 
   // ── Shared: toolbar content ───────────────────────────────────────────────────
@@ -537,7 +541,7 @@ export default function App() {
           <div className="bc-trail" ref={bcTrailRef}>
             {[...mapStack, { diveContext, mapDrillSeed, total }].map((frame, i, arr) => {
               const isCurrent = i === arr.length - 1
-              const { verb, title, count } = crumbInfo(frame)
+              const { title, count, badgeColor } = crumbInfo(frame)
               return (
                 <span className="bc-crumb-wrap" key={i}>
                   {i > 0 && <span className="bc-chevron">›</span>}
@@ -546,9 +550,8 @@ export default function App() {
                     disabled={isCurrent}
                     onClick={() => jumpToMapStackFrame(i)}
                   >
-                    {verb && <span className="bc-crumb-verb">{verb}</span>}
-                    <span className="bc-crumb-title">{title}</span>
-                    {count != null && <span className="bc-crumb-count">{count.toLocaleString()}</span>}
+                    {count != null && <span className={`bc-crumb-badge bc-badge-${badgeColor}`}>{count.toLocaleString()}</span>}
+                    {title && <span className="bc-crumb-title">{title}</span>}
                   </button>
                 </span>
               )
@@ -684,6 +687,7 @@ export default function App() {
             drillErrorIds={showExplore ? undefined : drillErrorIds}
             pendingDrillNodes={showExplore ? undefined : pendingDrillNodes}
             onDrillSelect={showExplore ? undefined : handleDrillSelect}
+            externalHoverId={hoveredPaperId}
           />
 
           {/* Sidebar overlay */}
@@ -706,6 +710,7 @@ export default function App() {
                 onSave={toggleSave}
                 onYearClick={activeSection === 'search' && !diveContext ? handleYearClick : null}
                 onJournalClick={activeSection === 'search' && !diveContext ? handleJournalClick : null}
+                onHoverChange={setHoveredPaperId}
               />
             </div>
           )}

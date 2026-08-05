@@ -26,11 +26,13 @@ function OABadge() {
   return <span className="oa-badge">OA</span>
 }
 
-function PaperItemVerbose({ paper, selected, saved, onSelect, onSave, onYearClick, onJournalClick }) {
+function PaperItemVerbose({ paper, selected, saved, onSelect, onSave, onYearClick, onJournalClick, onHoverChange }) {
   return (
     <div
       className={`paper-card ${selected ? 'paper-card-selected' : ''}`}
       onClick={() => onSelect(paper)}
+      onMouseEnter={() => onHoverChange?.(paper.id)}
+      onMouseLeave={() => onHoverChange?.(null)}
     >
       <div className="paper-card-body">
         <div className="paper-nick-row">
@@ -71,11 +73,13 @@ function PaperItemVerbose({ paper, selected, saved, onSelect, onSave, onYearClic
   )
 }
 
-function PaperItemCompact({ paper, selected, saved, onSelect, onSave, onYearClick }) {
+function PaperItemCompact({ paper, selected, saved, onSelect, onSave, onYearClick, onHoverChange }) {
   return (
     <div
       className={`paper-card paper-card-compact ${selected ? 'paper-card-selected' : ''}`}
       onClick={() => onSelect(paper)}
+      onMouseEnter={() => onHoverChange?.(paper.id)}
+      onMouseLeave={() => onHoverChange?.(null)}
     >
       <div className="paper-card-body paper-card-body-row">
         <span className="paper-nick-compact">{nickname(paper)},&nbsp;</span>
@@ -92,7 +96,7 @@ function PaperItemCompact({ paper, selected, saved, onSelect, onSave, onYearClic
   )
 }
 
-export default function PaperList({ papers, loading, view, savedIds, selectedId, onSelect, onSave, onYearClick, onJournalClick }) {
+export default function PaperList({ papers, loading, view, savedIds, selectedId, onSelect, onSave, onYearClick, onJournalClick, onHoverChange }) {
   if (loading) {
     return (
       <div className="paper-list-state">
@@ -124,6 +128,7 @@ export default function PaperList({ papers, loading, view, savedIds, selectedId,
               onSelect={onSelect}
               onSave={onSave}
               onYearClick={onYearClick}
+              onHoverChange={onHoverChange}
             />
           : <PaperItemVerbose
               key={paper.id}
@@ -134,6 +139,7 @@ export default function PaperList({ papers, loading, view, savedIds, selectedId,
               onSave={onSave}
               onYearClick={onYearClick}
               onJournalClick={onJournalClick}
+              onHoverChange={onHoverChange}
             />
       )}
     </div>

@@ -541,9 +541,29 @@
   cursor: default;
 }
 
-.bc-crumb-verb { opacity: 0.65; font-weight: 500; }
 .bc-crumb-title { font-weight: 700; }
-.bc-crumb-count { opacity: 0.65; font-variant-numeric: tabular-nums; }
+
+/* Count badge — colour carries what used to be spelled out as "References of" /
+   "Citations of" text: blue = references, orange = citations, purple = plain
+   search root, violet = similar-to (no dedicated colour requested). */
+.bc-crumb-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.bc-badge-blue   { background: #2563eb; }
+.bc-badge-orange { background: #ea580c; }
+.bc-badge-purple { background: #7c3aed; }
+.bc-badge-violet { background: #6b7280; }
 
 /* ── Split view ─────────────────────────────────────── */
 .split-view {

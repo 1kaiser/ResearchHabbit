@@ -10,6 +10,9 @@ const ENTER_DUR  = 480
 const STAGGER    = 20
 const CAM_LERP   = 0.12
 const FONT       = "'Plus Jakarta Sans', sans-serif"
+// Alpha multiplier for nodes/edges/labels NOT connected to the hovered node —
+// dims them (doesn't hide them) so the hovered node's neighborhood stands out.
+const HOVER_DIM  = 0.18
 
 // Colors — extracted from ResearchRabbit's bundle
 const C_SEED        = '#3b82f6'
@@ -442,7 +445,8 @@ function TooltipDrillPanel({ pnd, paper, onDrillSelect }) {
 // ── Component ─────────────────────────────────────────────────────────────────
 const CitationMap = forwardRef(function CitationMap(
   { nodes, seedId, onSelect, exploreEdges, expandedIds, loadingIds, onExpand,
-    drillLoadingIds, drillDoneIds, drillErrorIds, pendingDrillNodes, onDrillSelect },
+    drillLoadingIds, drillDoneIds, drillErrorIds, pendingDrillNodes, onDrillSelect,
+    externalHoverId },
   fwdRef
 ) {
   const isExploreMode = !!exploreEdges
@@ -453,7 +457,8 @@ const CitationMap = forwardRef(function CitationMap(
   const camTgtRef  = useRef({ x: 0, y: 0, z: 1 })
   const t0Ref      = useRef(performance.now())
   const dragRef    = useRef(null)
-  const hoverRef   = useRef(null)
+  const hoverRef   = useRef(null)          // mouse-driven hover (canvas hit-test)
+  const externalHoverIdRef = useRef(null)  // hover driven from outside (e.g. sidebar list row)
   const isDragging = useRef(false)
   const [tooltip, setTooltip]         = useState(null)
   const [tooltipPinned, setTooltipPinned] = useState(false)
@@ -477,6 +482,7 @@ const CitationMap = forwardRef(function CitationMap(
   useEffect(() => { drillLoadingIdsRef.current = drillLoadingIds; startLoop() }, [drillLoadingIds])
   useEffect(() => { drillDoneIdsRef.current    = drillDoneIds;    startLoop() }, [drillDoneIds])
   useEffect(() => { drillErrorIdsRef.current   = drillErrorIds;   startLoop() }, [drillErrorIds])
+  useEffect(() => { externalHoverIdRef.current = externalHoverId ?? null; startLoop() }, [externalHoverId])
   useEffect(() => { pendingDrillNodesRef.current = pendingDrillNodes }, [pendingDrillNodes])
 
   // ── Layout rebuild ────────────────────────────────────────────────────────
@@ -604,6 +610,10 @@ const CitationMap = forwardRef(function CitationMap(
     }))
 
     const inverse_z = 1 / z
+    // Merge mouse-driven canvas hover with hover coming from outside (e.g. a sidebar
+    // list row) — either one highlights the same node. Mouse hover wins if both are
+    // somehow active at once.
+    const hoverId = hoverRef.current || externalHoverIdRef.current
 
     // ── Author→paper edges (drawn under everything) ──
     const authors = screens.filter(n => n._isAuthor)
@@ -613,7 +623,8 @@ const CitationMap = forwardRef(function CitationMap(
       ;(a._authorPapers || []).forEach(pid => {
         const p = screens.find(n => n.id === pid)
         if (!p) return
-        ctx.globalAlpha = t * 0.3
+        const dim = hoverId && a.id !== hoverId && pid !== hoverId ? HOVER_DIM : 1
+        ctx.globalAlpha = t * 0.3 * dim
         ctx.beginPath()
         ctx.moveTo(a.sx, a.sy)
         ctx.lineTo(p.sx, p.sy)
@@ -643,6 +654,25 @@ const CitationMap = forwardRef(function CitationMap(
       ? seedToNodeEdges
       : [..._crossEdges, ...seedToNodeEdges]
 
+    // Neighborhood of the hovered node — itself + anything directly edge-connected
+    // to it. Drives hover dimming below: the connected subgraph stays fully lit,
+    // everything unrelated fades instead of the hovered node isolating alone.
+    let connectedIds = null
+    if (hoverId) {
+      connectedIds = new Set([hoverId])
+      allEdges.forEach(({ from, to }) => {
+        if (from === hoverId) connectedIds.add(to)
+        else if (to === hoverId) connectedIds.add(from)
+      })
+      authors.forEach(a => {
+        const touches = a.id === hoverId || (a._authorPapers || []).includes(hoverId)
+        if (touches) {
+          connectedIds.add(a.id)
+          ;(a._authorPapers || []).forEach(pid => connectedIds.add(pid))
+        }
+      })
+    }
+
     allEdges.forEach(({ from, to, isCross }) => {
       const fromN = screenMap.get(from), toN = screenMap.get(to)
       if (!fromN || !toN) return
@@ -650,9 +680,10 @@ const CitationMap = forwardRef(function CitationMap(
       const tTo   = easeOut3(clamp((elapsed - (toN._delay   || 0)) / ENTER_DUR, 0, 1))
       const t     = Math.min(tFrom, tTo)
       if (t <= 0) return
-      const isHv = toN.id === hoverRef.current || fromN.id === hoverRef.current
+      const isHv = toN.id === hoverId || fromN.id === hoverId
+      const dim  = hoverId && !isHv ? HOVER_DIM : 1
       // Cross-edges: thinner, more transparent, distinct hover colour
-      const alpha   = isCross ? t * (isHv ? 0.65 : 0.25) : t * (isHv ? 0.85 : 0.55)
+      const alpha   = (isCross ? t * (isHv ? 0.65 : 0.25) : t * (isHv ? 0.85 : 0.55)) * dim
       const color   = isCross ? (isHv ? '#6366f1' : '#c7d2fe') : (isHv ? C_EDGE_HV : C_EDGE)
       const lw      = isCross ? (isHv ? 1.2 : 0.7) : (isHv ? 1.5 : 1)
       ctx.globalAlpha = alpha
@@ -690,7 +721,8 @@ const CitationMap = forwardRef(function CitationMap(
     screens.forEach(n => {
       const progress = easeOut3(clamp((elapsed - n._delay) / ENTER_DUR, 0, 1))
       if (progress <= 0) return
-      const isHv = n.id === hoverRef.current
+      const isHv = n.id === hoverId
+      const dim  = hoverId && !(connectedIds && connectedIds.has(n.id)) ? HOVER_DIM : 1
       const r    = n._r * progress
       const sx   = n.sx, sy = n.sy
 
@@ -705,7 +737,7 @@ const CitationMap = forwardRef(function CitationMap(
       ctx.fill()
       ctx.globalCompositeOperation = 'source-over'
 
-      ctx.globalAlpha = progress
+      ctx.globalAlpha = progress * dim
 
       if (isHv) {
         ctx.strokeStyle = C_HALO
@@ -864,7 +896,9 @@ const CitationMap = forwardRef(function CitationMap(
       ctx.shadowColor = 'rgba(255,255,255,0.95)'
       ctx.shadowBlur  = 4 * inverse_z
       ctx.fillStyle   = n._isAuthor ? '#0f766e' : n._isSeed ? C_SEED : C_LABEL
+      ctx.globalAlpha = hoverId && !(connectedIds && connectedIds.has(n.id)) ? HOVER_DIM : 1
       ctx.fillText(text, lx, ly)
+      ctx.globalAlpha = 1
       ctx.shadowBlur = 0
     }
 
