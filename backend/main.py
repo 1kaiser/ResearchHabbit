@@ -180,31 +180,132 @@ def reconstruct_abstract(inv: dict | None) -> str:
 
 
 def adapt_oa(w: dict) -> dict:
+    """Adapt an OpenAlex Work object to our paper shape.
+
+    Pulls as much as the raw object actually contains — every field is read
+    defensively via .get() so this degrades gracefully wherever the caller
+    used WORK_SELECT to request a smaller payload (search/references/citations/
+    similar), but captures everything when the caller fetched the work
+    unrestricted (the PDF-library scan path does exactly that — see
+    _run_scan — so PDF files end up with the richest records in the app).
+    """
     oa_id = norm_oa_id(w.get("id", ""))
     authors = [
         a["author"]["display_name"]
         for a in w.get("authorships", [])
         if a.get("author") and a["author"].get("display_name")
     ]
+    # Full per-author detail (ORCID, position, institutions) alongside the flat
+    # `authors` list above, which existing UI already relies on.
+    authorships = [
+        {
+            "name": (a.get("author") or {}).get("display_name"),
+            "orcid": (a.get("author") or {}).get("orcid"),
+            "position": a.get("author_position"),
+            "is_corresponding": a.get("is_corresponding"),
+            "institutions": [
+                {
+                    "name": i.get("display_name"),
+                    "ror": i.get("ror"),
+                    "country_code": i.get("country_code"),
+                    "type": i.get("type"),
+                }
+                for i in (a.get("institutions") or [])
+            ],
+        }
+        for a in w.get("authorships", [])
+    ]
     doi = (w.get("doi") or "").replace("https://doi.org/", "")
     loc = w.get("primary_location") or {}
-    journal = (loc.get("source") or {}).get("display_name", "")
+    source = loc.get("source") or {}
+    journal = source.get("display_name", "")
     oa = w.get("open_access") or {}
+    biblio = w.get("biblio") or {}
+    ids = w.get("ids") or {}
     concepts = [c["display_name"] for c in (w.get("concepts") or [])[:5]]
+    concepts_full = [
+        {"name": c.get("display_name"), "level": c.get("level"), "score": c.get("score")}
+        for c in (w.get("concepts") or [])
+    ]
+    topics = [
+        {
+            "name": t.get("display_name"),
+            "score": t.get("score"),
+            "subfield": (t.get("subfield") or {}).get("display_name"),
+            "field": (t.get("field") or {}).get("display_name"),
+            "domain": (t.get("domain") or {}).get("display_name"),
+        }
+        for t in (w.get("topics") or [])
+    ]
+    keywords = [k.get("keyword") for k in (w.get("keywords") or []) if k.get("keyword")]
+    locations = [
+        {
+            "source": (loc2.get("source") or {}).get("display_name"),
+            "is_oa": loc2.get("is_oa"),
+            "landing_page_url": loc2.get("landing_page_url"),
+            "pdf_url": loc2.get("pdf_url"),
+            "license": loc2.get("license"),
+            "version": loc2.get("version"),
+        }
+        for loc2 in (w.get("locations") or [])
+    ]
+    grants = [
+        {"funder": g.get("funder_display_name") or g.get("funder"), "award_id": g.get("award_id")}
+        for g in (w.get("grants") or [])
+    ]
+    sdgs = [
+        {"name": s.get("display_name"), "score": s.get("score")}
+        for s in (w.get("sustainable_development_goals") or [])
+    ]
+    counts_by_year = [
+        {"year": c.get("year"), "citations": c.get("cited_by_count")}
+        for c in (w.get("counts_by_year") or [])
+    ]
     return {
         "id": oa_id,
         "source": "oa",
         "doi": doi,
         "title": w.get("display_name") or w.get("title") or "(no title)",
         "year": w.get("publication_year"),
+        "publication_date": w.get("publication_date"),
         "citation_count": w.get("cited_by_count", 0),
         "authors": authors,
+        "authorships": authorships,
         "journal": journal,
+        "journal_issn_l": source.get("issn_l"),
+        "publisher": source.get("host_organization_name"),
         "abstract": reconstruct_abstract(w.get("abstract_inverted_index")),
         "open_access_url": oa.get("oa_url"),
+        "is_oa": oa.get("is_oa"),
+        "oa_status": oa.get("oa_status"),
         "concepts": concepts,
+        "concepts_full": concepts_full,
+        "topics": topics,
+        "primary_topic": (w.get("primary_topic") or {}).get("display_name"),
+        "keywords": keywords,
         "reference_count": w.get("referenced_works_count", len(w.get("referenced_works", []))),
         "referenced_works": [norm_oa_id(r) for r in w.get("referenced_works", [])],
+        "related_works": [norm_oa_id(r) for r in (w.get("related_works") or [])],
+        "type": w.get("type"),
+        "language": w.get("language"),
+        "volume": biblio.get("volume"),
+        "issue": biblio.get("issue"),
+        "first_page": biblio.get("first_page"),
+        "last_page": biblio.get("last_page"),
+        "is_retracted": w.get("is_retracted"),
+        "is_paratext": w.get("is_paratext"),
+        "institutions_distinct_count": w.get("institutions_distinct_count"),
+        "countries_distinct_count": w.get("countries_distinct_count"),
+        "locations": locations,
+        "locations_count": w.get("locations_count"),
+        "grants": grants,
+        "sustainable_development_goals": sdgs,
+        "counts_by_year": counts_by_year,
+        "mag_id": ids.get("mag"),
+        "pmid": ids.get("pmid"),
+        "pmcid": ids.get("pmcid"),
+        "updated_date": w.get("updated_date"),
+        "created_date": w.get("created_date"),
     }
 
 
