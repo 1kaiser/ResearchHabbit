@@ -199,6 +199,7 @@ def adapt_oa(w: dict) -> dict:
     # `authors` list above, which existing UI already relies on.
     authorships = [
         {
+            "id": norm_oa_id((a.get("author") or {}).get("id") or ""),
             "name": (a.get("author") or {}).get("display_name"),
             "orcid": (a.get("author") or {}).get("orcid"),
             "position": a.get("author_position"),
@@ -545,6 +546,32 @@ async def get_similar(paper_id: str, per_page: int = 20):
     pipe = "|".join(related)
     data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
     return {"results": [adapt_oa(w) for w in data.get("results", [])], "total": len(related)}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Author
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/author/{author_id}/works")
+async def get_author_works(author_id: str, page: int = 1, per_page: int = 50):
+    try:
+        data = await oa_get("/works", {
+            "filter": f"authorships.author.id:{author_id}",
+            "per-page": per_page,
+            "page": page,
+            "sort": "cited_by_count:desc",
+            "select": WORK_SELECT,
+        })
+        return {
+            "results": [adapt_oa(w) for w in data.get("results", [])],
+            "total": data.get("meta", {}).get("count", 0),
+        }
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=f"Upstream error: {e.response.text[:200]}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch author works: {str(e)}")
 
 
 # ── Paper by ID (after sub-routes) ─────────────────────────────────────────────

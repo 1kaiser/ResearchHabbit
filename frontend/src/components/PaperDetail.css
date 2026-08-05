@@ -1,5 +1,11 @@
 .detail-panel {
   width: var(--detail-w);
+  height: 100%;   /* in map mode this panel sits in a column-flex overlay card
+                     (.map-overlay), which doesn't stretch its child's height
+                     by default — without this, .detail-scroll's flex:1 has
+                     nothing to flex against and long content just clips
+                     instead of scrolling. No-op in list mode, where the
+                     row-flex .main already stretches this by default. */
   flex-shrink: 0;
   background: var(--surface);
   border-left: 1px solid var(--border);
@@ -135,6 +141,16 @@
   border: 1px solid var(--border-light);
   padding: 1px 7px;
   border-radius: var(--radius);
+}
+
+.detail-author-chip-link {
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s, color 0.1s;
+}
+.detail-author-chip-link:hover {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
 }
 
 .detail-author-more {

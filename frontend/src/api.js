@@ -98,6 +98,10 @@ export const api = {
       ? cachedGet(`cites:${id}`,   `/paper/${id}/citations`,  { page })
       : get(`/paper/${id}/citations`, { page }),
   getSimilar: (id) => cachedGet(`similar:${id}`, `/paper/${id}/similar`),
+  getAuthorWorks: (id, page = 1) =>
+    page === 1
+      ? cachedGet(`author:${id}`, `/author/${id}/works`, { page })
+      : get(`/author/${id}/works`, { page }),
 
   listLibrary:   ()                     => get('/library'),
   savePaper:     (paper, collection_id) => post('/library', { paper, collection_id }),

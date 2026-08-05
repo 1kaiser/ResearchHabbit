@@ -25,7 +25,7 @@ export default function PaperDetail({
   collections, savedCollectionIds,
   onSave, onClose,
   onToggleReadingList, onAddToCollection, onRemoveFromCollection,
-  onDiveDeeper, onExplore,
+  onDiveDeeper, onExplore, onAuthorClick,
 }) {
   const [panelTab, setPanelTab] = useState('article')
   const [noteText, setNoteText] = useState('')
@@ -35,7 +35,12 @@ export default function PaperDetail({
 
   const doi = paper.doi ? `https://doi.org/${paper.doi}` : null
   const oaUrl = paper.open_access_url
-  const authors = paper.authors || []
+  // authorships (when present) carries each author's OpenAlex id, letting the
+  // chip below fetch "papers by this author" — falls back to plain name-only
+  // objects for sources without it (older cached papers, Semantic Scholar).
+  const authors = paper.authorships?.length
+    ? paper.authorships
+    : (paper.authors || []).map(name => ({ name }))
   const maxAuthorsShown = 3
 
   useEffect(() => {
@@ -144,7 +149,16 @@ export default function PaperDetail({
               {authors.length > 0 && (
                 <div className="detail-paper-authors">
                   {displayedAuthors.map((a, i) => (
-                    <span key={i} className="detail-author-chip">{a}</span>
+                    a.id ? (
+                      <button
+                        key={a.id}
+                        className="detail-author-chip detail-author-chip-link"
+                        onClick={() => onAuthorClick?.(a)}
+                        title={`Papers by ${a.name}`}
+                      >{a.name}</button>
+                    ) : (
+                      <span key={i} className="detail-author-chip">{a.name}</span>
+                    )
                   ))}
                   {!showAllAuthors && moreCount > 0 && (
                     <button className="detail-author-more" onClick={() => setShowAllAuthors(true)}>

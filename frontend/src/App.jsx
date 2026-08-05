@@ -185,6 +185,31 @@ export default function App() {
     }
   }
 
+  // Author chip clicked in the detail panel — fetch everything else by that author.
+  // Mirrors diveDeeper's shape but the "subject" is an author, not a paper, so there's
+  // no single node to seed the map with (mapDrillSeed stays null, like a plain search).
+  async function diveByAuthor(author) {
+    if (!author?.id) return
+    addRecentSearch('author', null, author.name)
+    setSelected(null)
+    setMapDrillSeed(null)
+    setMapStack([])
+    setDiveContext({ type: 'author', author })
+    setActiveSection('search')
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await api.getAuthorWorks(author.id)
+      setResults(data.results)
+      setTotal(data.total ?? data.results?.length ?? 0)
+    } catch (e) {
+      setError(e.message)
+      setResults([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // ── Selection ───────────────────────────────────────────────────────────────
   function selectPaper(paper) {
     addRecent(paper)
@@ -514,6 +539,7 @@ export default function App() {
       onRemoveFromCollection={removeFromCollection}
       onDiveDeeper={diveDeeper}
       onExplore={startExplore}
+      onAuthorClick={diveByAuthor}
     />
   ) : null
 
@@ -522,6 +548,9 @@ export default function App() {
   // ("References of" / "Citations of") — blue = references, orange = citations, purple
   // = the plain search root, violet = similar-to (no dedicated colour requested for it).
   function crumbInfo(frame) {
+    if (frame.diveContext?.type === 'author') {
+      return { title: frame.diveContext.author?.name, count: frame.total, badgeColor: 'green' }
+    }
     if (frame.diveContext) {
       const badgeColor = frame.diveContext.type === 'references' ? 'blue'
                         : frame.diveContext.type === 'citations'  ? 'orange' : 'violet'
@@ -578,14 +607,17 @@ export default function App() {
               <span className="bc-of">
                 {diveContext
                   ? (diveContext.type === 'references' ? 'references of' :
-                     diveContext.type === 'citations'  ? 'citations of' : 'similar to')
+                     diveContext.type === 'citations'  ? 'citations of' :
+                     diveContext.type === 'author'     ? 'papers by' : 'similar to')
                   : (activeSection === 'search'       ? 'results for' :
                      activeSection === 'library'      ? 'all articles' :
                      activeSection === 'reading-list' ? 'reading list' :
                      activeSection === 'recent'       ? 'recently found' : 'in')}
               </span>
               {diveContext ? (
-                <span className="bc-paper-pill">{nicknameShort(diveContext.paper)}</span>
+                <span className="bc-paper-pill">
+                  {diveContext.type === 'author' ? diveContext.author?.name : nicknameShort(diveContext.paper)}
+                </span>
               ) : query && activeSection === 'search' ? (
                 <span className="bc-query">{query}</span>
               ) : activeSection === 'collection' && activeCollection ? (
