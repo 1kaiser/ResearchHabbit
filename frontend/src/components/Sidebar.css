@@ -1,12 +1,11 @@
 .sidebar {
-  width: var(--sidebar-w);
-  min-width: var(--sidebar-w);
   background: var(--surface);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  height: 100%;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* ── Nav items ─────────────────────────────────────── */

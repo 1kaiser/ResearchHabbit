@@ -7,6 +7,7 @@ import CitationMap from './components/CitationMap'
 import ViewToggle from './components/ViewToggle'
 import FilterBar from './components/FilterBar'
 import ActiveFilters from './components/ActiveFilters'
+import PdfLibrary from './components/PdfLibrary'
 import './App.css'
 
 function RabbitLogo() {
@@ -53,6 +54,13 @@ export default function App() {
   const [activeCollection, setActiveCollection] = useState(null)
 
   const [exploreGraph, setExploreGraph] = useState(null)
+  const [mapStack, setMapStack] = useState([])  // drill-down history for map mode
+  const [mapDrillSeed, setMapDrillSeed] = useState(null)  // seed paper for drilled map (no detail panel)
+  // Multi-node pre-fetch: paperId → { paper, status: 'loading'|'done'|'error', results, total, error }
+  const [pendingDrillNodes, setPendingDrillNodes] = useState({})
+  const pendingDrillRef = useRef({}) // always-current mirror of pendingDrillNodes for async closures
+
+  const citationMapRef = useRef(null)
 
   const [library, setLibrary] = useState([])
   const [collections, setCollections] = useState([])
@@ -101,10 +109,14 @@ export default function App() {
     if (!trimmed) return
     setQuery(trimmed)
     setDiveContext(null)
+    setMapStack([])
+    setMapDrillSeed(null)
     setLoading(true)
     setError(null)
     setSelected(null)
     setActiveSection('search')
+    setPendingDrillNodes({})
+    pendingDrillRef.current = {}
     addRecentSearch('search', null, trimmed)
     try {
       const data = trimmed.startsWith('10.')
@@ -143,6 +155,8 @@ export default function App() {
     addRecent(paper)
     addRecentSearch(type, paper)
     setSelected(null)
+    setMapDrillSeed(paper)
+    setMapStack([])
     setDiveContext({ type, paper })
     setActiveSection('search')
     setLoading(true)
@@ -168,17 +182,82 @@ export default function App() {
     setSelected(paper)
   }
 
-  // Map node click: select + silently grow map with similar papers
-  async function handleMapSelect(paper) {
-    selectPaper(paper)
-    try {
-      const data = await api.getSimilar(paper.id)
-      setResults(prev => {
-        const ids = new Set(prev.map(p => p.id))
-        const fresh = data.results.filter(p => !ids.has(p.id))
-        return fresh.length ? [...prev, ...fresh] : prev
-      })
-    } catch {}
+  // Execute drill into a specific direction (citations or refs)
+  function _executeDrilldown(paper, drillResults, drillTotal, direction) {
+    const snapshotUrl = citationMapRef.current?.snapshot()
+    setMapStack(prev => [...prev, {
+      snapshotUrl,
+      results: [...results],
+      selected,
+      diveContext,
+      total,
+      mapDrillSeed,
+      savedPending: { ...pendingDrillRef.current },
+    }])
+    addRecent(paper)
+    setSelected(null)
+    setMapDrillSeed(paper)
+    setDiveContext({ type: direction === 'refs' ? 'references' : 'citations', paper })
+    setResults(drillResults)
+    setTotal(drillTotal)
+    setError(null)
+    pendingDrillRef.current = {}
+    setPendingDrillNodes({})
+  }
+
+  // First click on a node: start fetching BOTH directions in parallel (non-blocking).
+  // Subsequent canvas clicks on the same node are ignored — user picks direction via tooltip buttons.
+  function handleMapDrilldown(paper) {
+    const existing = pendingDrillRef.current[paper.id]
+    if (existing) return  // already started — ignore canvas clicks, use tooltip buttons
+
+    // New node: start both fetches simultaneously
+    const blank = { status: 'loading', results: null, total: 0 }
+    pendingDrillRef.current = { ...pendingDrillRef.current, [paper.id]: { paper, citations: { ...blank }, refs: { ...blank } } }
+    setPendingDrillNodes({ ...pendingDrillRef.current })
+
+    function update(dir, patch) {
+      pendingDrillRef.current = {
+        ...pendingDrillRef.current,
+        [paper.id]: { ...pendingDrillRef.current[paper.id], [dir]: patch },
+      }
+      setPendingDrillNodes({ ...pendingDrillRef.current })
+    }
+
+    api.getCitations(paper.id)
+      .then(d => update('citations', { status: 'done', results: d.results, total: d.total ?? d.results?.length ?? 0 }))
+      .catch(e => update('citations', { status: 'error', results: null, total: 0, error: e.message }))
+
+    api.getReferences(paper.id)
+      .then(d => update('refs', { status: 'done', results: d.results, total: d.total ?? d.results?.length ?? 0 }))
+      .catch(e => update('refs', { status: 'error', results: null, total: 0, error: e.message }))
+  }
+
+  // Called from CitationMap tooltip buttons to drill in a specific direction
+  function handleDrillSelect(paper, direction) {
+    const node = pendingDrillRef.current[paper.id]
+    if (!node) return
+    const dir = node[direction]
+    if (dir?.status !== 'done') return
+    _executeDrilldown(paper, dir.results, dir.total, direction)
+  }
+
+  function popMapStack() {
+    setMapStack(prev => {
+      if (!prev.length) return prev
+      const frame = prev[prev.length - 1]
+      setResults(frame.results)
+      setSelected(frame.selected)
+      setDiveContext(frame.diveContext)
+      setTotal(frame.total)
+      setMapDrillSeed(frame.mapDrillSeed ?? null)
+      setError(null)
+      // Restore pending nodes from before drilldown
+      const restored = frame.savedPending ?? {}
+      pendingDrillRef.current = restored
+      setPendingDrillNodes(restored)
+      return prev.slice(0, -1)
+    })
   }
 
   // ── Explore graph ────────────────────────────────────────────────────────────
@@ -246,12 +325,32 @@ export default function App() {
     loadLibrary()
   }
 
+  // ── PDF Library: paper found via DOI ────────────────────────────────────────
+  function handlePaperFoundFromPdf(paper) {
+    addRecent(paper)
+    setSelected(paper)
+    setResults([paper])
+    setTotal(1)
+    setQuery(paper.doi || paper.title || '')
+    setActiveSection('search')
+    setDiveContext(null)
+    setMapStack([])
+    setMapDrillSeed(null)
+  }
+
   // ── Section navigation ───────────────────────────────────────────────────────
   async function showSection(section, col = null) {
     setActiveSection(section)
     setActiveCollection(col)
     setSelected(null)
     setDiveContext(null)
+    setMapStack([])
+    setMapDrillSeed(null)
+    if (section === 'pdf-library') {
+      // PdfLibrary manages its own data fetching
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       let papers = []
@@ -287,12 +386,85 @@ export default function App() {
     }
   }
 
+  // ── Drill-node loading/done Sets for CitationMap rendering ───────────────────
+  const drillLoadingIds = useMemo(() => {
+    const s = new Set()
+    Object.entries(pendingDrillNodes).forEach(([id, n]) => {
+      if (n.citations?.status === 'loading' || n.refs?.status === 'loading') s.add(id)
+    })
+    return s
+  }, [pendingDrillNodes])
+
+  const drillDoneIds = useMemo(() => {
+    const s = new Set()
+    Object.entries(pendingDrillNodes).forEach(([id, n]) => {
+      if (n.citations?.status === 'done' || n.refs?.status === 'done') s.add(id)
+    })
+    return s
+  }, [pendingDrillNodes])
+
+  const drillErrorIds = useMemo(() => {
+    const s = new Set()
+    Object.entries(pendingDrillNodes).forEach(([id, n]) => {
+      const bothErr = n.citations?.status === 'error' && n.refs?.status === 'error'
+      const neitherDone = n.citations?.status !== 'done' && n.refs?.status !== 'done'
+      const neitherLoading = n.citations?.status !== 'loading' && n.refs?.status !== 'loading'
+      if (bothErr || (neitherDone && neitherLoading && (n.citations || n.refs))) s.add(id)
+    })
+    return s
+  }, [pendingDrillNodes])
+
+  // ── Year options derived from current results ─────────────────────────────────
+  const yearOptions = useMemo(() => {
+    const years = [...new Set(results.map(p => p.year).filter(Boolean))]
+    return years.sort((a, b) => b - a)
+  }, [results])
+
+  // ── Export current results as BibTeX or RIS ───────────────────────────────────
+  function handleExport(format) {
+    if (!results.length) return
+    let content, filename, mimeType
+    if (format === 'bibtex') {
+      content = results.map(p => {
+        const key = `${(p.authors?.[0] || 'Unknown').split(' ').pop().toLowerCase().replace(/\W/g, '')}${p.year || ''}`
+        const authors = (p.authors || []).join(' and ')
+        return `@article{${key},\n  title     = {${(p.title || '').replace(/[{}]/g, '')}},\n  author    = {${authors}},\n  year      = {${p.year || ''}},\n  journal   = {${(p.journal || '').replace(/[{}]/g, '')}},\n  doi       = {${p.doi || ''}},\n}`
+      }).join('\n\n')
+      filename = 'results.bib'
+      mimeType = 'application/x-bibtex'
+    } else {
+      content = results.map(p => {
+        const lines = ['TY  - JOUR', `TI  - ${p.title || ''}`, `PY  - ${p.year || ''}`];
+        (p.authors || []).forEach(a => lines.push(`AU  - ${a}`))
+        if (p.journal) lines.push(`JO  - ${p.journal}`)
+        if (p.doi) lines.push(`DO  - ${p.doi}`)
+        lines.push('ER  - ')
+        return lines.join('\n')
+      }).join('\n\n')
+      filename = 'results.ris'
+      mimeType = 'application/x-research-info-systems'
+    }
+    const blob = new Blob([content], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = filename; a.click()
+    URL.revokeObjectURL(url)
+  }
+
   // ── Computed ─────────────────────────────────────────────────────────────────
   const showHome    = activeSection === 'home'
   const showExplore = activeSection === 'explore' && !!exploreGraph
   // Map mode: map or split view, not on home page
   const isMapMode   = (view === 'map' || view === 'split' || showExplore) && !showHome
-  const mapNodes    = selected ? [selected, ...results] : results
+  // In drill-down mode use mapDrillSeed as the seed node (keeps canvas full-width for blur effect)
+  const effectiveSeed = mapDrillSeed || selected
+  // Dedupe: `results` can already contain the seed paper itself (e.g. a single-paper
+  // DOI search or a PDF-library lookup) — without this, the rank-based x-layout spreads
+  // the two identical-id nodes to opposite screen edges, hiding them under the floating
+  // sidebar/detail-panel overlays and leaving the map looking empty.
+  const mapNodes    = effectiveSeed
+    ? [effectiveSeed, ...results.filter(p => p.id !== effectiveSeed.id)]
+    : results
 
   // ── Shared: sidebar component ────────────────────────────────────────────────
   const sidebarEl = (
@@ -359,16 +531,19 @@ export default function App() {
             ) : null}
           </span>
         )}
-        {showExplore ? (
+        {mapStack.length > 0 ? (
+          <button className="bc-back-btn" onClick={popMapStack}>← Back</button>
+        ) : showExplore ? (
           <button
             className="bc-back-btn"
-            onClick={() => { setExploreGraph(null); setActiveSection('search'); setView('verbose') }}
+            onClick={() => { setExploreGraph(null); setActiveSection('search'); setView('verbose'); setMapStack([]); setMapDrillSeed(null) }}
           >← Back</button>
         ) : diveContext ? (
           <button
             className="bc-back-btn"
             onClick={() => {
               setDiveContext(null)
+              setMapDrillSeed(null)
               if (query) doSearch(query)
               else { setResults([]); setActiveSection('home') }
             }}
@@ -391,7 +566,7 @@ export default function App() {
   // ── Map/split mode: full-bleed map with overlay cards ────────────────────────
   if (isMapMode) {
     const exploreNodes = showExplore ? [...exploreGraph.nodes.values()] : mapNodes
-    const exploreSeed  = showExplore ? exploreGraph.seedId : selected?.id
+    const exploreSeed  = showExplore ? exploreGraph.seedId : effectiveSeed?.id
 
     return (
       <div className="app">
@@ -442,14 +617,38 @@ export default function App() {
 
         {/* Full-bleed map workspace */}
         <div className="map-workspace">
+          {/* Blurred background layers from drill-down history */}
+          {mapStack.slice(-2).map((frame, i, arr) => {
+            const isNearest = i === arr.length - 1
+            return frame.snapshotUrl ? (
+              <img
+                key={i}
+                src={frame.snapshotUrl}
+                className="map-bg-layer"
+                style={{
+                  filter: `blur(${isNearest ? 12 : 20}px) brightness(0.85)`,
+                  opacity: isNearest ? 0.82 : 0.3,
+                  transform: `scale(${isNearest ? 1.02 : 1.05})`,
+                }}
+              />
+            ) : null
+          })}
+          {mapStack.length > 0 && <div className="map-bg-scrim" />}
+
           <CitationMap
+            ref={citationMapRef}
             nodes={exploreNodes}
             seedId={exploreSeed}
             exploreEdges={showExplore ? exploreGraph.edges : undefined}
             expandedIds={showExplore ? exploreGraph.expanded : undefined}
             loadingIds={showExplore ? exploreGraph.loading : undefined}
             onExpand={showExplore ? expandExploreNode : undefined}
-            onSelect={showExplore ? p => { addRecent(p); setSelected(p) } : handleMapSelect}
+            onSelect={showExplore ? p => { addRecent(p); setSelected(p) } : handleMapDrilldown}
+            drillLoadingIds={showExplore ? undefined : drillLoadingIds}
+            drillDoneIds={showExplore ? undefined : drillDoneIds}
+            drillErrorIds={showExplore ? undefined : drillErrorIds}
+            pendingDrillNodes={showExplore ? undefined : pendingDrillNodes}
+            onDrillSelect={showExplore ? undefined : handleDrillSelect}
           />
 
           {/* Sidebar overlay */}
@@ -536,7 +735,11 @@ export default function App() {
           {sidebarEl}
         </div>
 
-        {showHome ? (
+        {activeSection === 'pdf-library' ? (
+          <div className="content" style={{ overflow: 'hidden' }}>
+            <PdfLibrary onPaperFound={handlePaperFoundFromPdf} />
+          </div>
+        ) : showHome ? (
           <div className="home-hero">
             <div className="hero-banner">
               <div className="hero-text">
@@ -612,7 +815,13 @@ export default function App() {
           <div className="content">
             {toolbarContent}
             {activeSection === 'search' && !diveContext && (
-              <FilterBar filters={searchFilters} onChange={handleFilterChange} />
+              <FilterBar
+                filters={searchFilters}
+                onChange={handleFilterChange}
+                yearOptions={yearOptions}
+                resultCount={results.length}
+                onExport={handleExport}
+              />
             )}
             {error && <div className="error-msg">{error}</div>}
             <PaperList

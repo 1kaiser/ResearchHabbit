@@ -35,7 +35,7 @@ function PaperItemVerbose({ paper, selected, saved, onSelect, onSave, onYearClic
       <div className="paper-card-body">
         <div className="paper-nick-row">
           <span className="paper-nick">{nickname(paper)},&nbsp;</span>
-          {paper.year && (
+          {paper.year && onYearClick && (
             <button
               className="year-chip"
               onClick={e => { e.stopPropagation(); onYearClick(paper.year) }}
@@ -79,7 +79,7 @@ function PaperItemCompact({ paper, selected, saved, onSelect, onSave, onYearClic
     >
       <div className="paper-card-body paper-card-body-row">
         <span className="paper-nick-compact">{nickname(paper)},&nbsp;</span>
-        {paper.year && (
+        {paper.year && onYearClick && (
           <button
             className="year-chip year-chip-sm"
             onClick={e => { e.stopPropagation(); onYearClick(paper.year) }}

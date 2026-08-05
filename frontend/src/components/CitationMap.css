@@ -5,6 +5,16 @@
   overflow: hidden;
 }
 
+/* Subtle decorative gradient on top of canvas — CSS so it doesn't block blurred bg in drill-down */
+.citation-map::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 75% 15%, rgba(219,234,254,0.20) 0%, transparent 65%);
+  z-index: 1;
+}
+
 .map-canvas {
   width: 100%;
   height: 100%;
@@ -18,6 +28,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  z-index: 2;
 }
 
 .map-ctrl-btn {
@@ -244,7 +255,7 @@
   border-radius: 8px;
   padding: 8px 12px;
   max-width: 290px;
-  pointer-events: none;
+  pointer-events: auto;   /* interactive — buttons inside need clicks */
   z-index: 100;
   box-shadow: 0 6px 20px rgba(0,0,0,0.25);
   animation: tooltip-in 0.12s ease-out;
@@ -266,3 +277,55 @@
   font-size: 11px;
   opacity: 0.7;
 }
+
+.tooltip-drill {
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255,255,255,0.15);
+}
+.tooltip-drill-loading { color: #93c5fd; }
+.tooltip-drill-done    { color: #6ee7b7; }
+.tooltip-drill-error   { color: #fca5a5; }
+.tooltip-drill-hint    { color: rgba(255,255,255,0.45); font-weight: 400; }
+
+/* ── Two-direction drill panel ─────────────────── */
+.tooltip-dir-panel {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255,255,255,0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tooltip-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tooltip-dir-label {
+  font-size: 11px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+}
+.tooltip-dir-label.done    { color: #6ee7b7; }
+.tooltip-dir-label.loading { color: #93c5fd; }
+.tooltip-dir-label.error   { color: #fca5a5; }
+
+.tooltip-dir-btn {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255,255,255,0.15);
+  border-radius: 5px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+  transition: background 0.1s;
+  white-space: nowrap;
+}
+.tooltip-dir-btn:hover { background: rgba(255,255,255,0.28); }

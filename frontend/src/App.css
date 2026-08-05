@@ -162,6 +162,7 @@
   display: flex;
   flex: 1;
   overflow: hidden;
+  background: var(--bg);
 }
 
 /* ── Map workspace (full-bleed, panels are overlays) ── */
@@ -175,7 +176,34 @@
 .map-workspace > .citation-map {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 3;
+  background: transparent;  /* let blurred bg layers show through */
+}
+
+.map-workspace {
+  background: var(--bg);
+}
+
+/* Blurred snapshot layers from drill-down history */
+.map-bg-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 1;
+  transform-origin: center center;
+  transition: opacity 0.35s, filter 0.35s;
+}
+
+/* Semi-transparent scrim between background and active canvas */
+.map-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(238, 240, 241, 0.18);
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* Shared base for all overlay cards */
@@ -227,9 +255,22 @@
   flex-shrink: 0;
   overflow: hidden;
   transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  /* Floating-card layout: gray bg shows around the white card */
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: 8px;
 }
 .sidebar-wrapper.sidebar-collapsed {
   width: 0;
+  padding: 0;
+}
+
+/* Sidebar = white floating card in normal (non-map) mode */
+.sidebar-wrapper > .sidebar {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.06), 0 0 0 0.5px rgba(0,0,0,0.04);
 }
 
 /* ── Home hero ──────────────────────────────────────── */
@@ -237,8 +278,11 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  background: var(--bg);
+  overflow: hidden auto;        /* clip horizontally, scroll vertically */
+  background: var(--surface);
+  border-radius: 12px;
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
 }
 
 .hero-banner {
@@ -266,15 +310,21 @@
   align-items: center;
   gap: 10px;
   background: var(--surface);
-  border: 1.5px solid var(--border);
+  border: 1.5px solid #d1d5db;
   border-radius: var(--radius);
-  padding: 0 16px;
-  height: 44px;
-  max-width: 560px;
-  box-shadow: var(--shadow-sm);
+  padding: 4px 4px 4px 16px;   /* tight right — button sits flush inside */
+  height: 48px;
+  max-width: 520px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.07);
   transition: border-color 0.15s;
 }
 .hero-search-form:focus-within { border-color: #9ca3af; }
+.hero-search-form .pill-filled {
+  flex-shrink: 0;
+  height: 38px;
+  padding: 0 20px;
+  font-size: 13.5px;
+}
 
 .hero-search-icon { color: var(--text-3); display: flex; align-items: center; }
 
@@ -380,6 +430,10 @@
   flex-direction: column;
   overflow: hidden;
   min-width: 0;
+  background: var(--surface);
+  border-radius: 12px;
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
 }
 
 .content-toolbar {

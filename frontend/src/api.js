@@ -117,6 +117,19 @@ export const api = {
 
   getSources: () => get('/sources'),
 
+  // PDF Library
+  pdfFolder: {
+    get:        ()       => get('/pdf-folder'),
+    set:        (folder) => post('/pdf-folder', { folder }),
+    files:      ()       => get('/pdf-folder/files'),
+    scan:       ()       => post('/pdf-folder/scan', {}),
+    scanStatus: ()       => get('/pdf-folder/scan-status'),
+    explore:    (stem)   => post('/pdf-folder/explore', { stem }),
+  },
+  pdfCache: {
+    all: () => get('/pdf-cache/all'),
+  },
+
   // Cache management
   cache: {
     clear:     ()  => { L1.clear(); Object.keys(localStorage).filter(k => k.startsWith(LS_PREFIX)).forEach(k => localStorage.removeItem(k)) },

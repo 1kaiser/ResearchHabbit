@@ -10,11 +10,10 @@ const PRESETS = [
   { label: '2000s', from: 2000, to: 2009 },
   { label: '1990s', from: 1990, to: 1999 },
 ]
-// Clickable individual year chips — current year down 12 years
-const YEAR_CHIPS = Array.from({ length: 12 }, (_, i) => THIS_YEAR - i)
 
-export default function FilterBar({ filters, onChange }) {
+export default function FilterBar({ filters, onChange, yearOptions = [], resultCount = 0, onExport }) {
   const [open, setOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [fromVal, setFromVal] = useState(filters.year_from || '')
   const [toVal, setToVal]     = useState(filters.year_to   || '')
 
@@ -114,34 +113,72 @@ export default function FilterBar({ filters, onChange }) {
         )}
       </div>
 
-      {/* Individual year multi-select chips */}
-      <div className="filter-group">
-        <span className="filter-label">Pick years</span>
-        <div className="filter-pills">
-          {YEAR_CHIPS.map(yr => (
-            <button
-              key={yr}
-              className={`filter-pill filter-pill-yr ${selectedYears.includes(yr) ? 'filter-pill-active' : ''}`}
-              onClick={() => toggleYear(yr)}
-              title={selectedYears.includes(yr) ? `Remove ${yr}` : `Add ${yr}`}
-            >{yr}</button>
-          ))}
+      {/* Individual year multi-select chips — only when we have data-driven options */}
+      {yearOptions.length > 0 && (
+        <div className="filter-group">
+          <span className="filter-label">Pick years</span>
+          <div className="filter-pills">
+            {yearOptions.map(yr => (
+              <button
+                key={yr}
+                className={`filter-pill filter-pill-yr ${selectedYears.includes(yr) ? 'filter-pill-active' : ''}`}
+                onClick={() => toggleYear(yr)}
+                title={selectedYears.includes(yr) ? `Remove ${yr}` : `Add ${yr}`}
+              >{yr}</button>
+            ))}
+          </div>
+          {selectedYears.length > 0 && (
+            <div className="filter-years-summary">
+              {selectedYears.sort().join(', ')} selected
+            </div>
+          )}
         </div>
-        {selectedYears.length > 0 && (
-          <div className="filter-years-summary">
-            {selectedYears.sort().join(', ')} selected
+      )}
+
+      <div className="filter-bar-right">
+        {hasFilter && (
+          <button className="filter-clear" onClick={clearYears}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+            Clear
+          </button>
+        )}
+
+        {onExport && resultCount > 0 && (
+          <div className="export-wrap">
+            <button
+              className={`filter-pill export-btn ${exportOpen ? 'filter-pill-active' : ''}`}
+              onClick={() => setExportOpen(v => !v)}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Export {resultCount > 0 ? `(${resultCount})` : ''}
+            </button>
+            {exportOpen && (
+              <div className="export-menu">
+                <button onClick={() => { onExport('bibtex'); setExportOpen(false) }}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                  </svg>
+                  BibTeX (.bib)
+                </button>
+                <button onClick={() => { onExport('ris'); setExportOpen(false) }}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                  </svg>
+                  RIS / Zotero (.ris)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
-
-      {hasFilter && (
-        <button className="filter-clear" onClick={clearYears}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path d="M18 6 6 18M6 6l12 12"/>
-          </svg>
-          Clear filters
-        </button>
-      )}
     </div>
   )
 }

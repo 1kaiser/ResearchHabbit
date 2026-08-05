@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react'
+import { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react'
 import './CitationMap.css'
 
 // ── Constants ───────────────────────────────────────────────────────────────
@@ -42,6 +42,13 @@ const MODE_META = {
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 function easeOut3(t)      { return 1 - Math.pow(1 - Math.min(t, 1), 3) }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+
+// Round a fractional year gap up to a human-friendly tick step
+function pickNiceStep(raw) {
+  const steps = [1, 2, 5, 10, 20, 25, 50, 100]
+  for (const s of steps) if (s >= raw) return s
+  return Math.ceil(raw / 100) * 100
+}
 
 // Axis-aligned bounding box overlap test
 function boxesOverlap(a, b) {
@@ -135,7 +142,7 @@ function normalise(v, min, max, layout) {
 
 // ── Build layout ─────────────────────────────────────────────────────────────
 function buildLayout(nodes, seedId, layout) {
-  if (!nodes.length) return { nodes: [], xMin: 0, xMax: 1, yMin: 0, yMax: 1 }
+  if (!nodes.length) return { nodes: [], xMin: 0, xMax: 1, yMin: 0, yMax: 1, xRankMap: null }
 
   const xVals = nodes.map(n => modeValue(n, layout.x))
   const yVals = nodes.map(n => modeValue(n, layout.y))
@@ -145,6 +152,28 @@ function buildLayout(nodes, seedId, layout) {
   const yMin = Math.min(...yVals), yMax = Math.max(...yVals)
   const sMax = Math.max(...sVals, 1)
 
+  // ── Rank-based X positions (default when x='date' and not explicitly linear) ──
+  // Rank spacing: papers sorted by year get evenly-spaced positions [0..1].
+  // A lone 1994 paper alongside 15 from 2012 won't push everything far right.
+  // Switching interpolation to 'linear' in settings gives true equal-year spacing.
+  const useXRank = layout.x === 'date' && layout.interpolation !== 'linear'
+  let xRanks = null, xRankMap = null
+  if (useXRank && xVals.length > 0) {
+    const n = xVals.length
+    const indexed = xVals.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v || a.i - b.i)
+    xRanks = new Array(n)
+    indexed.forEach(({ i }, rank) => { xRanks[i] = n > 1 ? rank / (n - 1) : 0.5 })
+    // Year → average rank position (for axis tick placement)
+    const yearGroups = {}
+    indexed.forEach(({ v }, rank) => {
+      if (!yearGroups[v]) yearGroups[v] = []
+      yearGroups[v].push(n > 1 ? rank / (n - 1) : 0.5)
+    })
+    xRankMap = new Map(Object.entries(yearGroups).map(([yr, ranks]) => [
+      Number(yr), ranks.reduce((a, b) => a + b, 0) / ranks.length,
+    ]))
+  }
+
   const laid = nodes.map((n, i) => {
     const xv = modeValue(n, layout.x)
     const yv = modeValue(n, layout.y)
@@ -153,8 +182,13 @@ function buildLayout(nodes, seedId, layout) {
     const jx = (hashJitter(n.id, 0) - 0.5) * 0.02
     const jy = (hashJitter(n.id, 1) - 0.5) * 0.02
 
-    const nx = normalise(xv, xMin, xMax, layout) + jx
-    const ny = normalise(yv, yMin, yMax, layout) + jy
+    // X: rank-based by default (date), linear when user picks Linear interpolation
+    const nx = useXRank && xRanks
+      ? clamp(xRanks[i] + jx, 0, 1)
+      : normalise(xv, xMin, xMax, { ...layout, interpolation: 'linear' }) + jx
+    // Y: log interpolation for citation counts (compresses huge ranges), linear for date
+    const yLayout = layout.y === 'date' ? { ...layout, interpolation: 'linear' } : layout
+    const ny = normalise(yv, yMin, yMax, yLayout) + jy
 
     let r
     if (n.id === seedId) {
@@ -212,8 +246,22 @@ function buildLayout(nodes, seedId, layout) {
     }
   })
 
-  if (!layout.showAuthors) return { nodes: laid, xMin, xMax, yMin, yMax }
-  return { nodes: [...laid, ...authorNodes], xMin, xMax, yMin, yMax }
+  // ── Cross-reference edges between nodes in this set ──────────────────────
+  // Each paper carries referenced_works[] from OpenAlex. If two papers in the
+  // current set cite each other we draw a lighter cross-edge between them.
+  const nodeIdSet = new Set(nodes.filter(n => !n._isAuthor).map(n => n.id))
+  const crossEdges = []
+  nodes.forEach(n => {
+    if (n._isAuthor) return
+    ;(n.referenced_works || []).forEach(refId => {
+      if (refId !== n.id && nodeIdSet.has(refId)) {
+        crossEdges.push({ from: n.id, to: refId, isCross: true })
+      }
+    })
+  })
+
+  if (!layout.showAuthors) return { nodes: laid, xMin, xMax, yMin, yMax, xRankMap, crossEdges }
+  return { nodes: [...laid, ...authorNodes], xMin, xMax, yMin, yMax, xRankMap, crossEdges }
 }
 
 // ── Map Settings Panel ───────────────────────────────────────────────────────
@@ -360,12 +408,47 @@ function MapSettingsPanel({ layout, onChange, onClose }) {
   )
 }
 
+// ── Tooltip drill panel ───────────────────────────────────────────────────────
+function DirRow({ label, dirState, direction, paper, onDrillSelect }) {
+  const s = dirState?.status
+  const cls = s === 'done' ? 'done' : s === 'loading' ? 'loading' : 'error'
+  const count = s === 'done' && dirState.total > 0 ? ` (${dirState.total.toLocaleString()})` : s === 'loading' ? '…' : ''
+  const icon  = s === 'loading' ? '⟳' : s === 'done' ? '✓' : '✗'
+  return (
+    <div className="tooltip-dir-row">
+      <span className={`tooltip-dir-label ${cls}`}>{icon} {label}{count}</span>
+      {s === 'done' && (
+        <button
+          className="tooltip-dir-btn"
+          onClick={e => { e.stopPropagation(); onDrillSelect?.(paper, direction) }}
+        >View →</button>
+      )}
+    </div>
+  )
+}
+
+function TooltipDrillPanel({ pnd, paper, onDrillSelect }) {
+  if (!pnd) {
+    return <div className="tooltip-drill tooltip-drill-hint">Click to fetch both directions</div>
+  }
+  return (
+    <div className="tooltip-dir-panel">
+      <DirRow label="Cited by"   dirState={pnd.citations} direction="citations" paper={paper} onDrillSelect={onDrillSelect} />
+      <DirRow label="References" dirState={pnd.refs}      direction="refs"      paper={paper} onDrillSelect={onDrillSelect} />
+    </div>
+  )
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
-export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, expandedIds, loadingIds, onExpand }) {
+const CitationMap = forwardRef(function CitationMap(
+  { nodes, seedId, onSelect, exploreEdges, expandedIds, loadingIds, onExpand,
+    drillLoadingIds, drillDoneIds, drillErrorIds, pendingDrillNodes, onDrillSelect },
+  fwdRef
+) {
   const isExploreMode = !!exploreEdges
   const canvasRef  = useRef(null)
   const rafRef     = useRef(null)
-  const layoutRef  = useRef({ nodes: [], xMin: 0, xMax: 1, yMin: 0, yMax: 1 })
+  const layoutRef  = useRef({ nodes: [], xMin: 0, xMax: 1, yMin: 0, yMax: 1, xRankMap: null, crossEdges: [] })
   const camRef     = useRef({ x: 0, y: 0, z: 1 })
   const camTgtRef  = useRef({ x: 0, y: 0, z: 1 })
   const t0Ref      = useRef(performance.now())
@@ -373,17 +456,43 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
   const hoverRef   = useRef(null)
   const isDragging = useRef(false)
   const [tooltip, setTooltip]         = useState(null)
+  const [tooltipPinned, setTooltipPinned] = useState(false)
+  const tooltipPinnedRef = useRef(false)
   const [mapLayout, setMapLayout]     = useState(DEFAULT_LAYOUT)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const mapLayoutRef    = useRef(mapLayout)
-  const exploreEdgesRef = useRef(exploreEdges)
-  const expandedIdsRef  = useRef(expandedIds)
-  const loadingIdsRef   = useRef(loadingIds)
+  const mapLayoutRef       = useRef(mapLayout)
+  const exploreEdgesRef    = useRef(exploreEdges)
+  const expandedIdsRef     = useRef(expandedIds)
+  const loadingIdsRef      = useRef(loadingIds)
+  const drillLoadingIdsRef   = useRef(drillLoadingIds)
+  const drillDoneIdsRef      = useRef(drillDoneIds)
+  const drillErrorIdsRef     = useRef(drillErrorIds)
+  const pendingDrillNodesRef = useRef(pendingDrillNodes)
+  const arrowHitZonesRef     = useRef([])
+
+  useImperativeHandle(fwdRef, () => ({
+    snapshot: () => {
+      const src = canvasRef.current
+      if (!src) return undefined
+      const tmp = document.createElement('canvas')
+      tmp.width  = src.width
+      tmp.height = src.height
+      const ctx2 = tmp.getContext('2d')
+      ctx2.fillStyle = 'rgb(170,178,192)'
+      ctx2.fillRect(0, 0, tmp.width, tmp.height)
+      ctx2.drawImage(src, 0, 0)
+      return tmp.toDataURL('image/png')
+    },
+  }), [])
 
   useEffect(() => { mapLayoutRef.current    = mapLayout    }, [mapLayout])
   useEffect(() => { exploreEdgesRef.current = exploreEdges; startLoop() }, [exploreEdges])
   useEffect(() => { expandedIdsRef.current  = expandedIds;  startLoop() }, [expandedIds])
   useEffect(() => { loadingIdsRef.current   = loadingIds;   startLoop() }, [loadingIds])
+  useEffect(() => { drillLoadingIdsRef.current = drillLoadingIds; startLoop() }, [drillLoadingIds])
+  useEffect(() => { drillDoneIdsRef.current    = drillDoneIds;    startLoop() }, [drillDoneIds])
+  useEffect(() => { drillErrorIdsRef.current   = drillErrorIds;   startLoop() }, [drillErrorIds])
+  useEffect(() => { pendingDrillNodesRef.current = pendingDrillNodes }, [pendingDrillNodes])
 
   // ── Layout rebuild ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -391,6 +500,10 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
     t0Ref.current      = performance.now()
     camRef.current     = { x: 0, y: 0, z: 1 }
     camTgtRef.current  = { x: 0, y: 0, z: 1 }
+    // Clear any stale pinned tooltip from the previous paper set
+    setTooltip(null)
+    setTooltipPinned(false)
+    tooltipPinnedRef.current = false
     startLoop()
     return stopLoop
   }, [nodes, seedId, mapLayout])
@@ -425,21 +538,16 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
     const { nodes: laid } = layoutRef.current
     const lastDelay  = (laid.length - 1) * STAGGER + ENTER_DUR
     const enterDone  = elapsed > lastDelay
+    const hasLoadingNodes = (loadingIdsRef.current?.size > 0) || (drillLoadingIdsRef.current?.size > 0)
 
     drawFrame(ctx, W, H, laid, elapsed)
-    return settled && enterDone
+    return settled && enterDone && !hasLoadingNodes
   }
 
   // ── Draw one frame ────────────────────────────────────────────────────────
   function drawFrame(ctx, W, H, laid, elapsed) {
     ctx.clearRect(0, 0, W, H)
-
-    // Subtle background gradient
-    const grad = ctx.createRadialGradient(W * 0.75, H * 0.15, 0, W * 0.5, H * 0.5, W * 0.8)
-    grad.addColorStop(0, 'rgba(219,234,254,0.22)')
-    grad.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, W, H)
+    // Leave canvas transparent — background provided by CSS on .citation-map or .map-workspace
 
     const lo_x = PAD + 16, hi_x = W - PAD
     const lo_y = H - PAD - 16, hi_y = PAD + 8
@@ -451,19 +559,46 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
     ctx.font      = `11px ${FONT}`
     ctx.textAlign = 'center'
 
-    // X-axis tick labels (only for date mode)
+    // X-axis tick labels — rank-based (default) or linear (when user picks Linear)
     if (layout.x === 'date') {
-      const { xMin, xMax } = layoutRef.current
-      const yearStep = Math.max(1, Math.ceil((xMax - xMin) / 7))
-      for (let yr = Math.ceil(xMin); yr <= xMax; yr += yearStep) {
-        const nx = clamp((yr - xMin) / (xMax - xMin), 0, 1)
-        const sx = dataToCanvas(nx, 0, 1, lo_x, hi_x) * z + cx
-        ctx.fillText(yr, sx, H - 12)
+      const { xMin, xMax, xRankMap } = layoutRef.current
+      const useRank = !!xRankMap  // rank mode when xRankMap present
+
+      if (useRank) {
+        // Rank mode: tick at each unique year using its average rank position
+        const years = [...xRankMap.entries()].sort((a, b) => a[0] - b[0])
+        let lastScreenX = -Infinity
+        const minSpacing = 55  // px between labels
+        for (const [yr, rankPos] of years) {
+          const screenX = (lo_x + rankPos * (hi_x - lo_x)) * z + cx
+          if (screenX < 0 || screenX > W) continue
+          if (screenX - lastScreenX < minSpacing) continue
+          ctx.fillStyle = 'rgba(156,163,175,0.6)'
+          ctx.fillRect(Math.round(screenX), H - PAD - 2, 1, 6)
+          ctx.fillStyle = C_AXIS
+          ctx.fillText(yr, screenX, H - PAD + 10)
+          lastScreenX = screenX
+        }
+      } else if (xMax > xMin) {
+        // Linear mode: zoom-aware equal-year ticks
+        const pixPerYear = (hi_x - lo_x) * z / (xMax - xMin)
+        const step = pickNiceStep(65 / pixPerYear)
+        const toYear = (sx) => xMin + (((sx - cx) / z - lo_x) / (hi_x - lo_x)) * (xMax - xMin)
+        const yrLeft  = Math.floor(toYear(0) / step) * step
+        const yrRight = Math.ceil (toYear(W) / step) * step + step
+        for (let yr = yrLeft; yr <= yrRight; yr += step) {
+          const screenX = (lo_x + ((yr - xMin) / (xMax - xMin)) * (hi_x - lo_x)) * z + cx
+          if (screenX < -30 || screenX > W + 30) continue
+          ctx.fillStyle = 'rgba(156,163,175,0.6)'
+          ctx.fillRect(Math.round(screenX), H - PAD - 2, 1, 6)
+          ctx.fillStyle = C_AXIS
+          ctx.fillText(yr, screenX, H - PAD + 10)
+        }
       }
     }
 
     // X-axis bottom label
-    ctx.fillText(`← ${MODE_META[layout.x].axisLabel(false)} →`, W / 2, H - 2)
+    ctx.fillText(`← ${MODE_META[layout.x].axisLabel(false)} →`, W / 2, H - 3)
 
     // Y-axis label (rotated)
     ctx.save()
@@ -508,16 +643,22 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
 
     // ── Paper edges ──
     const screenMap = new Map(screens.map(n => [n.id, n]))
-    const _exploreEdges = exploreEdgesRef.current
-    const _expandedIds  = expandedIdsRef.current
-    const _loadingIds   = loadingIdsRef.current
-    const edgePairs = isExploreMode
+    const _exploreEdges    = exploreEdgesRef.current
+    const _expandedIds     = expandedIdsRef.current
+    const _loadingIds      = loadingIdsRef.current
+    const _drillLoadingIds = drillLoadingIdsRef.current
+    const _drillDoneIds    = drillDoneIdsRef.current
+    const _drillErrorIds   = drillErrorIdsRef.current
+    const { crossEdges: _crossEdges = [] } = layoutRef.current
+    const seedToNodeEdges = isExploreMode
       ? (_exploreEdges || [])
-      : screens.filter(n => !n._isSeed && !n._isAuthor).map(n => ({
-          from: seedId, to: n.id,
-        }))
+      : screens.filter(n => !n._isSeed && !n._isAuthor).map(n => ({ from: seedId, to: n.id }))
+    // Cross-edges between reference nodes (lighter, drawn first so they sit under seed edges)
+    const allEdges = isExploreMode
+      ? seedToNodeEdges
+      : [..._crossEdges, ...seedToNodeEdges]
 
-    edgePairs.forEach(({ from, to }) => {
+    allEdges.forEach(({ from, to, isCross }) => {
       const fromN = screenMap.get(from), toN = screenMap.get(to)
       if (!fromN || !toN) return
       const tFrom = easeOut3(clamp((elapsed - (fromN._delay || 0)) / ENTER_DUR, 0, 1))
@@ -525,37 +666,42 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
       const t     = Math.min(tFrom, tTo)
       if (t <= 0) return
       const isHv = toN.id === hoverRef.current || fromN.id === hoverRef.current
-      ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
+      // Cross-edges: thinner, more transparent, distinct hover colour
+      const alpha   = isCross ? t * (isHv ? 0.65 : 0.25) : t * (isHv ? 0.85 : 0.55)
+      const color   = isCross ? (isHv ? '#6366f1' : '#c7d2fe') : (isHv ? C_EDGE_HV : C_EDGE)
+      const lw      = isCross ? (isHv ? 1.2 : 0.7) : (isHv ? 1.5 : 1)
+      ctx.globalAlpha = alpha
       ctx.beginPath()
       ctx.moveTo(fromN.sx, fromN.sy)
       ctx.lineTo(toN.sx, toN.sy)
-      ctx.strokeStyle = isHv ? C_EDGE_HV : C_EDGE
-      ctx.lineWidth   = (isHv ? 1.5 : 1) * inverse_z
+      ctx.strokeStyle = color
+      ctx.lineWidth   = lw * inverse_z
       ctx.stroke()
 
-      // Arrow head
-      if (layout.arrows && t > 0.6) {
+      // Arrow head (skip for cross-edges at low zoom to keep it readable)
+      if (layout.arrows && t > 0.6 && (!isCross || isHv)) {
         const dx = toN.sx - fromN.sx, dy = toN.sy - fromN.sy
         const len = Math.hypot(dx, dy)
         if (len < 1) return
         const ux = dx / len, uy = dy / len
         const tipX = toN.sx - ux * (toN._r + 2) * inverse_z
         const tipY = toN.sy - uy * (toN._r + 2) * inverse_z
-        const arrowLen = 8 * inverse_z, arrowW = 4 * inverse_z
+        const arrowLen = (isCross ? 6 : 8) * inverse_z, arrowW = (isCross ? 3 : 4) * inverse_z
         const px = -uy, py = ux
         ctx.beginPath()
         ctx.moveTo(tipX, tipY)
         ctx.lineTo(tipX - ux * arrowLen + px * arrowW, tipY - uy * arrowLen + py * arrowW)
         ctx.lineTo(tipX - ux * arrowLen - px * arrowW, tipY - uy * arrowLen - py * arrowW)
         ctx.closePath()
-        ctx.fillStyle   = isHv ? C_EDGE_HV : C_EDGE
-        ctx.globalAlpha = t * (isHv ? 0.85 : 0.55)
+        ctx.fillStyle   = color
+        ctx.globalAlpha = alpha
         ctx.fill()
       }
     })
     ctx.globalAlpha = 1
 
     // ── Nodes ──
+    const tempZones = []
     screens.forEach(n => {
       const progress = easeOut3(clamp((elapsed - n._delay) / ENTER_DUR, 0, 1))
       if (progress <= 0) return
@@ -638,6 +784,77 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
         ctx.fillStyle = C_SEED
         ctx.fill()
         ctx.shadowBlur = 0
+      } else if (!isExploreMode && _drillLoadingIds?.has(n.id)) {
+        // Pulsing blue ring — references are being fetched
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed / 300)
+        ctx.strokeStyle = `rgba(59,130,246,${0.55 + 0.4 * pulse})`
+        ctx.lineWidth   = 2.5 * inverse_z
+        ctx.setLineDash([4 * inverse_z, 4 * inverse_z])
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke()
+        ctx.setLineDash([])
+        // Spinner dot orbiting the circle
+        const angle = (elapsed / 500) % (Math.PI * 2)
+        const dotX  = sx + Math.cos(angle) * r
+        const dotY  = sy + Math.sin(angle) * r
+        ctx.beginPath(); ctx.arc(dotX, dotY, 2.5 * inverse_z, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(59,130,246,${0.7 + 0.3 * pulse})`
+        ctx.fill()
+      } else if (!isExploreMode && _drillDoneIds?.has(n.id)) {
+        // Filled blue-green — fetched, click to dive in
+        ctx.shadowColor = 'rgba(16,185,129,0.30)'
+        ctx.shadowBlur  = isHv ? 18 : 10
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2)
+        ctx.fillStyle   = isHv ? '#059669' : '#10b981'
+        ctx.fill()
+        ctx.shadowBlur = 0
+        // Small tick mark inside
+        const ts = r * 0.45 * inverse_z
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+        ctx.lineWidth   = 1.5 * inverse_z
+        ctx.lineCap     = 'round'
+        ctx.beginPath()
+        ctx.moveTo(sx - ts * 0.6, sy)
+        ctx.lineTo(sx - ts * 0.1, sy + ts * 0.6)
+        ctx.lineTo(sx + ts * 0.7, sy - ts * 0.5)
+        ctx.stroke()
+        ctx.lineCap = 'butt'
+        // ← Refs / Citations → arrow buttons beside the done node
+        const pnd2 = pendingDrillNodesRef.current?.[n.id]
+        const refsReady = pnd2?.refs?.status === 'done'
+        const citsReady = pnd2?.citations?.status === 'done'
+        if (refsReady || citsReady) {
+          const btnR  = Math.max(8, r * 0.55) * inverse_z
+          const gap   = r + btnR + 5 * inverse_z
+          const fSize = btnR * 1.5
+          ctx.font         = `bold ${fSize}px ${FONT}`
+          ctx.textAlign    = 'center'
+          ctx.textBaseline = 'middle'
+          if (refsReady) {
+            const bx = sx - gap, by = sy
+            ctx.beginPath(); ctx.arc(bx, by, btnR, 0, Math.PI * 2)
+            ctx.fillStyle = isHv ? '#1d4ed8' : 'rgba(59,130,246,0.88)'
+            ctx.fill()
+            ctx.fillStyle = '#fff'
+            ctx.fillText('←', bx, by)
+            tempZones.push({ id: n.id, paper: n, cx: bx, cy: by, r: btnR, dir: 'refs' })
+          }
+          if (citsReady) {
+            const bx = sx + gap, by = sy
+            ctx.beginPath(); ctx.arc(bx, by, btnR, 0, Math.PI * 2)
+            ctx.fillStyle = isHv ? '#1d4ed8' : 'rgba(59,130,246,0.88)'
+            ctx.fill()
+            ctx.fillStyle = '#fff'
+            ctx.fillText('→', bx, by)
+            tempZones.push({ id: n.id, paper: n, cx: bx, cy: by, r: btnR, dir: 'citations' })
+          }
+        }
+      } else if (!isExploreMode && _drillErrorIds?.has(n.id)) {
+        // Red ring — fetch failed
+        ctx.strokeStyle = isHv ? '#ef4444' : '#fca5a5'
+        ctx.lineWidth   = (isHv ? 2 : 1.5) * inverse_z
+        ctx.setLineDash([3 * inverse_z, 3 * inverse_z])
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke()
+        ctx.setLineDash([])
       } else {
         ctx.strokeStyle = isHv ? C_HALO : 'black'
         ctx.lineWidth   = (isHv ? 2 : 1.5) * inverse_z
@@ -649,6 +866,8 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
       ctx.globalAlpha = 1
       ctx.restore()
     })
+
+    arrowHitZonesRef.current = tempZones
 
     // ── Labels (collision-free, drawn after all nodes) ──
     const labelList = placeLabels(screens, inverse_z, ctx, elapsed)
@@ -693,6 +912,19 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
     return () => canvas.removeEventListener('wheel', handler)
   }, [])
 
+  // ── Escape to dismiss pinned tooltip ─────────────────────────────────────
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === 'Escape' && tooltipPinnedRef.current) {
+        setTooltipPinned(false)
+        tooltipPinnedRef.current = false
+        setTooltip(null)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
   // ── Hit test ──────────────────────────────────────────────────────────────
   function hitTest(clientX, clientY) {
     const canvas = canvasRef.current
@@ -716,11 +948,15 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
 
   // ── Events ───────────────────────────────────────────────────────────────
   function onMouseMove(e) {
-    const n    = hitTest(e.clientX, e.clientY)
+    let n = hitTest(e.clientX, e.clientY)
+    // Arrow buttons sit outside the node radius — treat them as hovering the node
+    if (!n) { const zone = arrowZoneAt(e.clientX, e.clientY); if (zone) n = zone.paper }
     const prev = hoverRef.current
     hoverRef.current = n?.id || null
     if (hoverRef.current !== prev) startLoop()
-    setTooltip(n ? { x: e.clientX, y: e.clientY, paper: n } : null)
+    if (!tooltipPinnedRef.current) {
+      setTooltip(n ? { x: e.clientX, y: e.clientY, paper: n } : null)
+    }
     if (dragRef.current) {
       isDragging.current = true
       camTgtRef.current.x += e.movementX
@@ -732,8 +968,24 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
   function onMouseDown(e) { dragRef.current = true; isDragging.current = false }
   function onMouseUp()    { dragRef.current = false }
 
+  function arrowZoneAt(clientX, clientY) {
+    if (isExploreMode || !arrowHitZonesRef.current.length) return null
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    const { x: cx, y: cy, z } = camRef.current
+    const mx = (clientX - rect.left - cx) / z
+    const my = (clientY - rect.top  - cy) / z
+    for (const zone of arrowHitZonesRef.current) {
+      if (Math.hypot(mx - zone.cx, my - zone.cy) <= zone.r + 2) return zone
+    }
+    return null
+  }
+
   function onClick(e) {
     if (isDragging.current) return
+    const zone = arrowZoneAt(e.clientX, e.clientY)
+    if (zone) { onDrillSelect?.(zone.paper, zone.dir); return }
     const n = hitTest(e.clientX, e.clientY)
     if (!n) return
     if (isExploreMode && !expandedIds?.has(n.id) && onExpand) {
@@ -817,7 +1069,12 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
       </div>
 
       {tooltip && (
-        <div className="map-tooltip" style={{ left: tooltip.x + 16, top: tooltip.y - 14 }}>
+        <div
+          className="map-tooltip"
+          style={{ left: tooltip.x + 16, top: tooltip.y - 14 }}
+          onMouseEnter={() => { setTooltipPinned(true); tooltipPinnedRef.current = true }}
+          onMouseLeave={() => { setTooltipPinned(false); tooltipPinnedRef.current = false; setTooltip(null) }}
+        >
           <div className="tooltip-title">
             {tooltip.paper.title?.slice(0, 90)}{(tooltip.paper.title?.length || 0) > 90 ? '…' : ''}
           </div>
@@ -825,8 +1082,16 @@ export default function CitationMap({ nodes, seedId, onSelect, exploreEdges, exp
             {tooltip.paper.authors?.[0]}, {tooltip.paper.year}
             {tooltip.paper.citation_count > 0 ? ` · ${tooltip.paper.citation_count.toLocaleString()} citations` : ''}
           </div>
+
+          {!isExploreMode && !tooltip.paper._isSeed && <TooltipDrillPanel
+            pnd={pendingDrillNodes?.[tooltip.paper.id]}
+            paper={tooltip.paper}
+            onDrillSelect={onDrillSelect}
+          />}
         </div>
       )}
     </div>
   )
-}
+})
+
+export default CitationMap

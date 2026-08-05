@@ -1,15 +1,17 @@
 import asyncio
 import json
 import os
+import re
 import time
 import uuid
 import sqlite3
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -107,6 +109,10 @@ def init_db():
         );
         INSERT OR IGNORE INTO collections (id, name, color)
         VALUES ('uncategorized', 'Uncategorized', '#6b7280');
+        CREATE TABLE IF NOT EXISTS settings (
+            key   TEXT PRIMARY KEY,
+            value TEXT
+        );
     """)
     conn.commit()
     conn.close()
@@ -134,7 +140,7 @@ app.add_middleware(
 
 WORK_SELECT = (
     "id,doi,display_name,publication_year,cited_by_count,referenced_works_count,"
-    "authorships,primary_location,abstract_inverted_index,open_access,concepts,related_works"
+    "authorships,primary_location,abstract_inverted_index,open_access,concepts,related_works,referenced_works"
 )
 
 async def oa_get(path: str, params: dict | None = None, ttl: float = _CACHE_TTL_DEFAULT) -> dict:
@@ -355,51 +361,65 @@ async def get_by_doi(doi: str, source: str = "oa"):
 
 @app.get("/api/paper/{paper_id}/references")
 async def get_references(paper_id: str, page: int = 1, per_page: int = 50):
-    if paper_id.startswith("S2:"):
-        raw = s2_raw_id(paper_id)
-        data = await s2_get(f"/paper/{raw}/references", {
-            "fields": S2_REF_FIELDS,
-            "limit": per_page,
-            "offset": (page - 1) * per_page,
-        })
-        papers = [adapt_s2(item.get("citedPaper", {})) for item in data.get("data", []) if item.get("citedPaper")]
-        return {"results": papers, "total": data.get("offset", 0) + len(papers)}
+    try:
+        if paper_id.startswith("S2:"):
+            raw = s2_raw_id(paper_id)
+            data = await s2_get(f"/paper/{raw}/references", {
+                "fields": S2_REF_FIELDS,
+                "limit": per_page,
+                "offset": (page - 1) * per_page,
+            })
+            papers = [adapt_s2(item.get("citedPaper", {})) for item in data.get("data", []) if item.get("citedPaper")]
+            return {"results": papers, "total": data.get("offset", 0) + len(papers)}
 
-    # OpenAlex
-    work = await oa_get(f"/works/{paper_id}", {"select": "referenced_works"})
-    ref_ids = [norm_oa_id(r) for r in work.get("referenced_works", [])]
-    if not ref_ids:
-        return {"results": [], "total": 0}
-    start = (page - 1) * per_page
-    batch = ref_ids[start : start + per_page]
-    pipe = "|".join(batch)
-    data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
-    return {"results": [adapt_oa(w) for w in data.get("results", [])], "total": len(ref_ids)}
+        # OpenAlex
+        work = await oa_get(f"/works/{paper_id}", {"select": "referenced_works"})
+        ref_ids = [norm_oa_id(r) for r in work.get("referenced_works", [])]
+        if not ref_ids:
+            return {"results": [], "total": 0}
+        start = (page - 1) * per_page
+        batch = ref_ids[start : start + per_page]
+        pipe = "|".join(batch)
+        data = await oa_get("/works", {"filter": f"ids.openalex:{pipe}", "per-page": per_page, "select": WORK_SELECT})
+        return {"results": [adapt_oa(w) for w in data.get("results", [])], "total": len(ref_ids)}
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=f"Upstream error: {e.response.text[:200]}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch references: {str(e)}")
 
 
 @app.get("/api/paper/{paper_id}/citations")
 async def get_citations(paper_id: str, page: int = 1, per_page: int = 50):
-    if paper_id.startswith("S2:"):
-        raw = s2_raw_id(paper_id)
-        data = await s2_get(f"/paper/{raw}/citations", {
-            "fields": S2_REF_FIELDS,
-            "limit": per_page,
-            "offset": (page - 1) * per_page,
-        })
-        papers = [adapt_s2(item.get("citingPaper", {})) for item in data.get("data", []) if item.get("citingPaper")]
-        return {"results": papers, "total": data.get("offset", 0) + len(papers)}
+    try:
+        if paper_id.startswith("S2:"):
+            raw = s2_raw_id(paper_id)
+            data = await s2_get(f"/paper/{raw}/citations", {
+                "fields": S2_REF_FIELDS,
+                "limit": per_page,
+                "offset": (page - 1) * per_page,
+            })
+            papers = [adapt_s2(item.get("citingPaper", {})) for item in data.get("data", []) if item.get("citingPaper")]
+            return {"results": papers, "total": data.get("offset", 0) + len(papers)}
 
-    data = await oa_get("/works", {
-        "filter": f"cites:{paper_id}",
-        "per-page": per_page,
-        "page": page,
-        "sort": "cited_by_count:desc",
-        "select": WORK_SELECT,
-    })
-    return {
-        "results": [adapt_oa(w) for w in data.get("results", [])],
-        "total": data.get("meta", {}).get("count", 0),
-    }
+        data = await oa_get("/works", {
+            "filter": f"cites:{paper_id}",
+            "per-page": per_page,
+            "page": page,
+            "sort": "cited_by_count:desc",
+            "select": WORK_SELECT,
+        })
+        return {
+            "results": [adapt_oa(w) for w in data.get("results", [])],
+            "total": data.get("meta", {}).get("count", 0),
+        }
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=f"Upstream error: {e.response.text[:200]}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch citations: {str(e)}")
 
 
 @app.get("/api/paper/{paper_id}/similar")
@@ -704,3 +724,190 @@ def list_sources():
             {"id": "s2",  "name": "Semantic Scholar",   "active": bool(S2_KEY), "note": "220M+ papers, 1 req/s"},
         ]
     }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PDF Library — folder config, cache, explore
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_DOI_RE = re.compile(r'10\.\d{4,}(?:\.\d+)*/[^\s\'"<>\]\[]+', re.IGNORECASE)
+_scan_status: dict = {"running": False, "total": 0, "done": 0, "current": "", "errors": []}
+
+
+def _get_pdf_folder() -> str | None:
+    conn = get_db()
+    row = conn.execute("SELECT value FROM settings WHERE key='pdf_folder'").fetchone()
+    conn.close()
+    return row["value"] if row and row["value"] else None
+
+
+def _doi_slug(doi: str) -> str:
+    return re.sub(r'[^\w.-]', '_', doi)[:120]
+
+
+def _extract_doi(pdf_path: str) -> str | None:
+    try:
+        import fitz
+        doc = fitz.open(pdf_path)
+        for field in ("subject", "keywords", "title"):
+            m = _DOI_RE.search(doc.metadata.get(field, "") or "")
+            if m:
+                return m.group(0).rstrip(".,;)]}|")
+        for i in range(min(3, len(doc))):
+            m = _DOI_RE.search(doc[i].get_text())
+            if m:
+                return m.group(0).rstrip(".,;)]}|")
+    except Exception:
+        pass
+    return None
+
+
+@app.get("/api/pdf-folder")
+def get_pdf_folder():
+    return {"folder": _get_pdf_folder()}
+
+
+@app.post("/api/pdf-folder")
+def set_pdf_folder(body: dict):
+    folder = (body.get("folder") or "").strip()
+    if folder and not os.path.isdir(folder):
+        raise HTTPException(400, "Folder does not exist")
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('pdf_folder', ?)",
+        (folder,),
+    )
+    conn.commit()
+    conn.close()
+    if folder:
+        (Path(folder) / "pdf_files").mkdir(parents=True, exist_ok=True)
+        (Path(folder) / "cache").mkdir(parents=True, exist_ok=True)
+    return {"folder": folder or None}
+
+
+@app.get("/api/pdf-folder/files")
+def list_pdf_files():
+    folder = _get_pdf_folder()
+    if not folder:
+        return {"files": [], "folder": None}
+    pdf_dir = Path(folder) / "pdf_files"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = Path(folder) / "cache"
+    files = []
+    for f in sorted(pdf_dir.glob("*.pdf")):
+        cached = (cache_dir / f"{f.stem}.json").exists() if cache_dir.exists() else False
+        files.append({
+            "name": f.name,
+            "stem": f.stem,
+            "cached": cached,
+            "size": f.stat().st_size,
+        })
+    return {"files": files, "folder": folder}
+
+
+@app.post("/api/pdf-folder/scan")
+async def scan_pdf_files(background_tasks: BackgroundTasks):
+    folder = _get_pdf_folder()
+    if not folder:
+        raise HTTPException(400, "No PDF folder configured")
+    if _scan_status.get("running"):
+        return {"status": "already_running"}
+    background_tasks.add_task(_run_scan, folder)
+    return {"status": "started"}
+
+
+@app.get("/api/pdf-folder/scan-status")
+def get_scan_status():
+    return _scan_status
+
+
+async def _run_scan(folder: str):
+    global _scan_status
+    pdf_dir = Path(folder) / "pdf_files"
+    cache_dir = Path(folder) / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    pdfs = sorted(pdf_dir.glob("*.pdf")) if pdf_dir.exists() else []
+    _scan_status = {"running": True, "total": len(pdfs), "done": 0, "current": "", "errors": []}
+
+    for pdf in pdfs:
+        _scan_status["current"] = pdf.name
+        cache_path = cache_dir / f"{pdf.stem}.json"
+        if not cache_path.exists():
+            doi = _extract_doi(str(pdf))
+            if not doi:
+                _scan_status["errors"].append(f"{pdf.name}: no DOI found")
+            else:
+                try:
+                    data = await oa_get(f"/works/doi:{doi}")
+                    paper = adapt_oa(data)
+                    cache_path.write_text(json.dumps(paper))
+                except Exception as exc:
+                    _scan_status["errors"].append(f"{pdf.name}: {exc}")
+            await asyncio.sleep(0.4)   # polite rate limiting
+        _scan_status["done"] += 1
+
+    _scan_status["running"] = False
+    _scan_status["current"] = ""
+
+
+@app.get("/api/pdf-cache/all")
+def get_all_cached():
+    folder = _get_pdf_folder()
+    if not folder:
+        return {"results": []}
+    cache_dir = Path(folder) / "cache"
+    if not cache_dir.exists():
+        return {"results": []}
+    results = []
+    for f in sorted(cache_dir.glob("*.json")):
+        try:
+            results.append({"stem": f.stem, "paper": json.loads(f.read_text())})
+        except Exception:
+            continue
+    return {"results": results}
+
+
+@app.post("/api/pdf-folder/explore")
+async def explore_pdf(body: dict):
+    stem = (body.get("stem") or "").strip()
+    if not stem:
+        raise HTTPException(400, "stem required")
+
+    folder = _get_pdf_folder()
+    if not folder:
+        raise HTTPException(400, "No PDF folder configured")
+
+    cache_dir = Path(folder) / "cache"
+    cache_dir.mkdir(exist_ok=True)
+
+    # Tier 1: cache hit by stem (fastest path — already explored this PDF before)
+    cache_by_stem = cache_dir / f"{stem}.json"
+    if cache_by_stem.exists():
+        return {"paper": json.loads(cache_by_stem.read_text()), "from_cache": True}
+
+    # Extract DOI from the PDF
+    pdf_path = Path(folder) / "pdf_files" / f"{stem}.pdf"
+    if not pdf_path.exists():
+        raise HTTPException(404, f"PDF not found: {stem}.pdf")
+
+    doi = _extract_doi(str(pdf_path))
+    if not doi:
+        raise HTTPException(422, "No DOI found in this PDF")
+
+    # Tier 2: cache hit by DOI slug (scanned under a different filename)
+    slug_path = cache_dir / f"{_doi_slug(doi)}.json"
+    if slug_path.exists():
+        paper = json.loads(slug_path.read_text())
+        cache_by_stem.write_text(json.dumps(paper))
+        return {"paper": paper, "from_cache": True}
+
+    # Tier 3: OpenAlex live fetch
+    try:
+        data = await oa_get(f"/works/doi:{doi}")
+        paper = adapt_oa(data)
+    except Exception as exc:
+        raise HTTPException(502, f"OpenAlex lookup failed: {exc}")
+
+    cache_by_stem.write_text(json.dumps(paper))
+    return {"paper": paper, "from_cache": False, "doi": doi}
