@@ -177,33 +177,11 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: transparent;  /* let blurred bg layers show through */
+  background: transparent;  /* .map-workspace's own background shows through */
 }
 
 .map-workspace {
   background: var(--bg);
-}
-
-/* Blurred snapshot layers from drill-down history */
-.map-bg-layer {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  pointer-events: none;
-  z-index: 1;
-  transform-origin: center center;
-  transition: opacity 0.35s, filter 0.35s;
-}
-
-/* Semi-transparent scrim between background and active canvas */
-.map-bg-scrim {
-  position: absolute;
-  inset: 0;
-  background: rgba(238, 240, 241, 0.18);
-  pointer-events: none;
-  z-index: 2;
 }
 
 /* Shared base for all overlay cards */
@@ -509,6 +487,63 @@
   transition: color 0.1s, background 0.1s;
 }
 .bc-back-btn:hover { color: var(--text); background: var(--bg); }
+
+/* ── Drill-history breadcrumb trail (replaces the old blurred-canvas stack) ──
+   Horizontally scrollable so an arbitrarily deep drill path stays reachable;
+   every crumb but the last jumps straight to that depth on click. */
+.bc-trail {
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+  max-width: 100%;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+}
+.bc-trail::-webkit-scrollbar { height: 4px; }
+.bc-trail::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.bc-crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.bc-chevron {
+  color: var(--text-3);
+  font-size: 13px;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.bc-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.1s, border-color 0.1s;
+}
+.bc-crumb:not(:disabled) { cursor: pointer; }
+.bc-crumb:not(:disabled):hover { background: var(--bg); border-color: var(--text-3); }
+
+.bc-crumb-current {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+  font-weight: 700;
+  cursor: default;
+}
+
+.bc-crumb-verb { opacity: 0.65; font-weight: 500; }
+.bc-crumb-title { font-weight: 700; }
+.bc-crumb-count { opacity: 0.65; font-variant-numeric: tabular-nums; }
 
 /* ── Split view ─────────────────────────────────────── */
 .split-view {

@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react'
+import { useRef, useEffect, useState, forwardRef } from 'react'
 import './CitationMap.css'
 
 // ── Constants ───────────────────────────────────────────────────────────────
@@ -469,21 +469,6 @@ const CitationMap = forwardRef(function CitationMap(
   const drillErrorIdsRef     = useRef(drillErrorIds)
   const pendingDrillNodesRef = useRef(pendingDrillNodes)
   const arrowHitZonesRef     = useRef([])
-
-  useImperativeHandle(fwdRef, () => ({
-    snapshot: () => {
-      const src = canvasRef.current
-      if (!src) return undefined
-      const tmp = document.createElement('canvas')
-      tmp.width  = src.width
-      tmp.height = src.height
-      const ctx2 = tmp.getContext('2d')
-      ctx2.fillStyle = 'rgb(170,178,192)'
-      ctx2.fillRect(0, 0, tmp.width, tmp.height)
-      ctx2.drawImage(src, 0, 0)
-      return tmp.toDataURL('image/png')
-    },
-  }), [])
 
   useEffect(() => { mapLayoutRef.current    = mapLayout    }, [mapLayout])
   useEffect(() => { exploreEdgesRef.current = exploreEdges; startLoop() }, [exploreEdges])

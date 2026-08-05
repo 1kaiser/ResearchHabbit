@@ -61,6 +61,7 @@ export default function App() {
   const pendingDrillRef = useRef({}) // always-current mirror of pendingDrillNodes for async closures
 
   const citationMapRef = useRef(null)
+  const bcTrailRef = useRef(null)  // breadcrumb trail scroll container — keep newest crumb in view
 
   const [library, setLibrary] = useState([])
   const [collections, setCollections] = useState([])
@@ -82,6 +83,13 @@ export default function App() {
   }, [])
 
   useEffect(() => { loadLibrary() }, [loadLibrary])
+
+  // Keep the newest breadcrumb crumb in view as the drill trail grows
+  useEffect(() => {
+    if (mapStack.length > 0 && bcTrailRef.current) {
+      bcTrailRef.current.scrollTo({ left: bcTrailRef.current.scrollWidth, behavior: 'smooth' })
+    }
+  }, [mapStack.length, diveContext])
 
   const savedIds          = useMemo(() => new Set(library.map(p => p.id)), [library])
   const readingListIds    = useMemo(() => new Set(readingList.map(p => p.id)), [readingList])
@@ -184,9 +192,7 @@ export default function App() {
 
   // Execute drill into a specific direction (citations or refs)
   function _executeDrilldown(paper, drillResults, drillTotal, direction) {
-    const snapshotUrl = citationMapRef.current?.snapshot()
     setMapStack(prev => [...prev, {
-      snapshotUrl,
       results: [...results],
       selected,
       diveContext,
@@ -242,22 +248,28 @@ export default function App() {
     _executeDrilldown(paper, dir.results, dir.total, direction)
   }
 
-  function popMapStack() {
+  // Jump to any depth in the drill history — restores that frame's full state and
+  // truncates mapStack to everything before it. Breadcrumb crumbs call this directly
+  // so you can hop back several levels in one click instead of stepping back one at a time.
+  function jumpToMapStackFrame(index) {
     setMapStack(prev => {
-      if (!prev.length) return prev
-      const frame = prev[prev.length - 1]
+      if (index < 0 || index >= prev.length) return prev
+      const frame = prev[index]
       setResults(frame.results)
       setSelected(frame.selected)
       setDiveContext(frame.diveContext)
       setTotal(frame.total)
       setMapDrillSeed(frame.mapDrillSeed ?? null)
       setError(null)
-      // Restore pending nodes from before drilldown
+      // Restore pending nodes as they were before that frame's drilldown
       const restored = frame.savedPending ?? {}
       pendingDrillRef.current = restored
       setPendingDrillNodes(restored)
-      return prev.slice(0, -1)
+      return prev.slice(0, index)
     })
+  }
+  function popMapStack() {
+    jumpToMapStackFrame(mapStack.length - 1)
   }
 
   // ── Explore graph ────────────────────────────────────────────────────────────
@@ -456,7 +468,7 @@ export default function App() {
   const showExplore = activeSection === 'explore' && !!exploreGraph
   // Map mode: map or split view, not on home page
   const isMapMode   = (view === 'map' || view === 'split' || showExplore) && !showHome
-  // In drill-down mode use mapDrillSeed as the seed node (keeps canvas full-width for blur effect)
+  // In drill-down mode use mapDrillSeed as the seed node (keeps canvas full-width, detail panel closed)
   const effectiveSeed = mapDrillSeed || selected
   // Dedupe: `results` can already contain the seed paper itself (e.g. a single-paper
   // DOI search or a PDF-library lookup) — without this, the rank-based x-layout spreads
@@ -504,57 +516,92 @@ export default function App() {
     />
   ) : null
 
+  // Describe one drill-history frame (or the live current state) for a breadcrumb crumb
+  function crumbInfo(frame) {
+    if (frame.diveContext) {
+      const verb = frame.diveContext.type === 'references' ? 'References of'
+                 : frame.diveContext.type === 'citations'  ? 'Citations of' : 'Similar to'
+      return { verb, title: nicknameShort(frame.diveContext.paper), count: frame.total }
+    }
+    if (frame.mapDrillSeed) return { verb: null, title: nicknameShort(frame.mapDrillSeed), count: frame.total }
+    return { verb: null, title: query || 'Search results', count: frame.total }
+  }
+
   // ── Shared: toolbar content ───────────────────────────────────────────────────
   const toolbarContent = (
     <div className="content-toolbar">
       <div className="content-toolbar-left">
-        {showExplore ? (
-          <span className="breadcrumb-row">
-            <span className="bc-badge">{exploreGraph.nodes.size}</span>
-            <span className="bc-of">papers · explore</span>
-            <span className="bc-query">
-              {[...exploreGraph.nodes.values()].find(p => p.id === exploreGraph.seedId)?.title?.slice(0, 50)}…
-            </span>
-          </span>
-        ) : (
-          <span className="breadcrumb-row">
-            <span className="bc-badge">{total.toLocaleString()}</span>
-            <span className="bc-of">
-              {diveContext
-                ? (diveContext.type === 'references' ? 'references of' :
-                   diveContext.type === 'citations'  ? 'citations of' : 'similar to')
-                : (activeSection === 'search'       ? 'results for' :
-                   activeSection === 'library'      ? 'all articles' :
-                   activeSection === 'reading-list' ? 'reading list' :
-                   activeSection === 'recent'       ? 'recently found' : 'in')}
-            </span>
-            {diveContext ? (
-              <span className="bc-paper-pill">{nicknameShort(diveContext.paper)}</span>
-            ) : query && activeSection === 'search' ? (
-              <span className="bc-query">{query}</span>
-            ) : activeSection === 'collection' && activeCollection ? (
-              <span className="bc-query">{activeCollection.name}</span>
-            ) : null}
-          </span>
-        )}
         {mapStack.length > 0 ? (
-          <button className="bc-back-btn" onClick={popMapStack}>← Back</button>
+          // Scrollable, clickable drill-history trail — jump straight to any earlier
+          // level instead of stepping back one click at a time.
+          <div className="bc-trail" ref={bcTrailRef}>
+            {[...mapStack, { diveContext, mapDrillSeed, total }].map((frame, i, arr) => {
+              const isCurrent = i === arr.length - 1
+              const { verb, title, count } = crumbInfo(frame)
+              return (
+                <span className="bc-crumb-wrap" key={i}>
+                  {i > 0 && <span className="bc-chevron">›</span>}
+                  <button
+                    className={`bc-crumb ${isCurrent ? 'bc-crumb-current' : ''}`}
+                    disabled={isCurrent}
+                    onClick={() => jumpToMapStackFrame(i)}
+                  >
+                    {verb && <span className="bc-crumb-verb">{verb}</span>}
+                    <span className="bc-crumb-title">{title}</span>
+                    {count != null && <span className="bc-crumb-count">{count.toLocaleString()}</span>}
+                  </button>
+                </span>
+              )
+            })}
+          </div>
         ) : showExplore ? (
-          <button
-            className="bc-back-btn"
-            onClick={() => { setExploreGraph(null); setActiveSection('search'); setView('verbose'); setMapStack([]); setMapDrillSeed(null) }}
-          >← Back</button>
-        ) : diveContext ? (
-          <button
-            className="bc-back-btn"
-            onClick={() => {
-              setDiveContext(null)
-              setMapDrillSeed(null)
-              if (query) doSearch(query)
-              else { setResults([]); setActiveSection('home') }
-            }}
-          >← Back</button>
-        ) : null}
+          <>
+            <span className="breadcrumb-row">
+              <span className="bc-badge">{exploreGraph.nodes.size}</span>
+              <span className="bc-of">papers · explore</span>
+              <span className="bc-query">
+                {[...exploreGraph.nodes.values()].find(p => p.id === exploreGraph.seedId)?.title?.slice(0, 50)}…
+              </span>
+            </span>
+            <button
+              className="bc-back-btn"
+              onClick={() => { setExploreGraph(null); setActiveSection('search'); setView('verbose'); setMapStack([]); setMapDrillSeed(null) }}
+            >← Back</button>
+          </>
+        ) : (
+          <>
+            <span className="breadcrumb-row">
+              <span className="bc-badge">{total.toLocaleString()}</span>
+              <span className="bc-of">
+                {diveContext
+                  ? (diveContext.type === 'references' ? 'references of' :
+                     diveContext.type === 'citations'  ? 'citations of' : 'similar to')
+                  : (activeSection === 'search'       ? 'results for' :
+                     activeSection === 'library'      ? 'all articles' :
+                     activeSection === 'reading-list' ? 'reading list' :
+                     activeSection === 'recent'       ? 'recently found' : 'in')}
+              </span>
+              {diveContext ? (
+                <span className="bc-paper-pill">{nicknameShort(diveContext.paper)}</span>
+              ) : query && activeSection === 'search' ? (
+                <span className="bc-query">{query}</span>
+              ) : activeSection === 'collection' && activeCollection ? (
+                <span className="bc-query">{activeCollection.name}</span>
+              ) : null}
+            </span>
+            {diveContext && (
+              <button
+                className="bc-back-btn"
+                onClick={() => {
+                  setDiveContext(null)
+                  setMapDrillSeed(null)
+                  if (query) doSearch(query)
+                  else { setResults([]); setActiveSection('home') }
+                }}
+              >← Back</button>
+            )}
+          </>
+        )}
       </div>
 
       {activeSection === 'collection' && activeCollection && (
@@ -623,24 +670,6 @@ export default function App() {
 
         {/* Full-bleed map workspace */}
         <div className="map-workspace">
-          {/* Blurred background layers from drill-down history */}
-          {mapStack.slice(-2).map((frame, i, arr) => {
-            const isNearest = i === arr.length - 1
-            return frame.snapshotUrl ? (
-              <img
-                key={i}
-                src={frame.snapshotUrl}
-                className="map-bg-layer"
-                style={{
-                  filter: `blur(${isNearest ? 12 : 20}px) brightness(0.85)`,
-                  opacity: isNearest ? 0.82 : 0.3,
-                  transform: `scale(${isNearest ? 1.02 : 1.05})`,
-                }}
-              />
-            ) : null
-          })}
-          {mapStack.length > 0 && <div className="map-bg-scrim" />}
-
           <CitationMap
             ref={citationMapRef}
             nodes={exploreNodes}
