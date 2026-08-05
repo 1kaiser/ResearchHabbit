@@ -1004,6 +1004,25 @@ const CitationMap = forwardRef(function CitationMap(
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
+  // Current on-screen (viewport) center + radius of a node, for anchoring the
+  // tooltip precisely under it regardless of where the cursor is within it.
+  function nodeScreenCenter(n) {
+    const canvas = canvasRef.current
+    if (!canvas || !n) return null
+    const rect = canvas.getBoundingClientRect()
+    const { x: cx, y: cy, z } = camRef.current
+    const W = canvas.width, H = canvas.height
+    const lo_x = PAD + 16, hi_x = W - PAD
+    const lo_y = H - PAD - 16, hi_y = PAD + 8
+    const sx = dataToCanvas(n._nx, 0, 1, lo_x, hi_x)
+    const sy = dataToCanvas(1 - n._ny, 0, 1, lo_y, hi_y)
+    return {
+      x: rect.left + sx * z + cx,
+      y: rect.top  + sy * z + cy,
+      r: (n._r || MIN_R) * z,
+    }
+  }
+
   // ── Hit test ──────────────────────────────────────────────────────────────
   function hitTest(clientX, clientY) {
     const canvas = canvasRef.current
@@ -1034,7 +1053,8 @@ const CitationMap = forwardRef(function CitationMap(
     hoverRef.current = n?.id || null
     if (hoverRef.current !== prev) startLoop()
     if (!tooltipPinnedRef.current) {
-      setTooltip(n ? { x: e.clientX, y: e.clientY, paper: n } : null)
+      const center = n && nodeScreenCenter(n)
+      setTooltip(center ? { x: center.x, y: center.y + center.r, paper: n } : null)
     }
     if (dragRef.current) {
       isDragging.current = true
@@ -1157,7 +1177,7 @@ const CitationMap = forwardRef(function CitationMap(
       {tooltip && (
         <div
           className="map-tooltip"
-          style={{ left: tooltip.x + 16, top: tooltip.y - 14 }}
+          style={{ left: tooltip.x, top: tooltip.y + 14, transform: 'translateX(-50%)' }}
           onMouseEnter={() => { setTooltipPinned(true); tooltipPinnedRef.current = true }}
           onMouseLeave={() => { setTooltipPinned(false); tooltipPinnedRef.current = false; setTooltip(null) }}
         >

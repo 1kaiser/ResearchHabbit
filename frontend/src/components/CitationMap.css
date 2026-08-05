@@ -262,8 +262,11 @@
 }
 
 @keyframes tooltip-in {
-  from { opacity: 0; transform: translateY(3px); }
-  to   { opacity: 1; transform: translateY(0); }
+  /* Combined with the inline translateX(-50%) that centers the tooltip under
+     its node — a bare "transform: translateY(...)" here would replace that
+     centering for the animation's duration instead of composing with it. */
+  from { opacity: 0; transform: translateX(-50%) translateY(3px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
 .tooltip-title {
