@@ -489,6 +489,20 @@ export default function App() {
     URL.revokeObjectURL(url)
   }
 
+  // Full-fidelity export — unlike handleExport's BibTeX/RIS (which only carry the
+  // handful of fields those formats define), this dumps every field the app has
+  // for each current result: abstract, topics, authorships (with institutions/
+  // ORCID), locations, grants, SDGs, per-year citation counts, everything.
+  function handleExportJSON() {
+    if (!results.length) return
+    const content = JSON.stringify(results, null, 2)
+    const blob = new Blob([content], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = 'results.json'; a.click()
+    URL.revokeObjectURL(url)
+  }
+
   // ── Computed ─────────────────────────────────────────────────────────────────
   const showHome    = activeSection === 'home'
   const showExplore = activeSection === 'explore' && !!exploreGraph
@@ -681,14 +695,18 @@ export default function App() {
           </nav>
           <div className="topbar-right">
             <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>
-            <button className="project-btn">
+            <button
+              className="project-btn"
+              onClick={handleExportJSON}
+              disabled={!results.length}
+              title={results.length ? `Export all ${results.length} results as JSON` : 'No results to export'}
+            >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              My Project
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="m6 9 6 6 6-6"/>
-              </svg>
+              Export
             </button>
             <div className="avatar">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -784,14 +802,18 @@ export default function App() {
         </nav>
         <div className="topbar-right">
           <button className="pill pill-green" style={{ fontSize: 12, padding: '4px 12px' }}>Upgrade</button>
-          <button className="project-btn">
+          <button
+            className="project-btn"
+            onClick={handleExportJSON}
+            disabled={!results.length}
+            title={results.length ? `Export all ${results.length} results as JSON` : 'No results to export'}
+          >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
-            My Project
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="m6 9 6 6 6-6"/>
-            </svg>
+            Export
           </button>
           <div className="avatar">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
