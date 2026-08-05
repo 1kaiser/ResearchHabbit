@@ -10,6 +10,7 @@ const ENTER_DUR  = 480
 const STAGGER    = 20
 const CAM_LERP   = 0.12
 const FONT       = "'Plus Jakarta Sans', sans-serif"
+const HOVER_DIM  = 0.08   // alpha multiplier for non-hovered nodes/edges/labels while hovering
 
 // Colors — extracted from ResearchRabbit's bundle
 const C_SEED        = '#3b82f6'
@@ -619,16 +620,21 @@ const CitationMap = forwardRef(function CitationMap(
     }))
 
     const inverse_z = 1 / z
+    // Hover-focus: while a node is hovered, everything not connected to it fades
+    // down to HOVER_DIM so only the hovered node (and its edges/label) stand out.
+    const hoverId = hoverRef.current
 
     // ── Author→paper edges (drawn under everything) ──
     const authors = screens.filter(n => n._isAuthor)
     authors.forEach(a => {
       const t = easeOut3(clamp((elapsed - a._delay) / ENTER_DUR, 0, 1))
       if (t <= 0) return
+      const aIsHv = a.id === hoverId
       ;(a._authorPapers || []).forEach(pid => {
         const p = screens.find(n => n.id === pid)
         if (!p) return
-        ctx.globalAlpha = t * 0.3
+        const dim = hoverId && !aIsHv && pid !== hoverId ? HOVER_DIM : 1
+        ctx.globalAlpha = t * 0.3 * dim
         ctx.beginPath()
         ctx.moveTo(a.sx, a.sy)
         ctx.lineTo(p.sx, p.sy)
@@ -667,7 +673,8 @@ const CitationMap = forwardRef(function CitationMap(
       if (t <= 0) return
       const isHv = toN.id === hoverRef.current || fromN.id === hoverRef.current
       // Cross-edges: thinner, more transparent, distinct hover colour
-      const alpha   = isCross ? t * (isHv ? 0.65 : 0.25) : t * (isHv ? 0.85 : 0.55)
+      const dim     = hoverId && !isHv ? HOVER_DIM : 1
+      const alpha   = (isCross ? t * (isHv ? 0.65 : 0.25) : t * (isHv ? 0.85 : 0.55)) * dim
       const color   = isCross ? (isHv ? '#6366f1' : '#c7d2fe') : (isHv ? C_EDGE_HV : C_EDGE)
       const lw      = isCross ? (isHv ? 1.2 : 0.7) : (isHv ? 1.5 : 1)
       ctx.globalAlpha = alpha
@@ -706,6 +713,7 @@ const CitationMap = forwardRef(function CitationMap(
       const progress = easeOut3(clamp((elapsed - n._delay) / ENTER_DUR, 0, 1))
       if (progress <= 0) return
       const isHv = n.id === hoverRef.current
+      const dim  = hoverId && !isHv ? HOVER_DIM : 1
       const r    = n._r * progress
       const sx   = n.sx, sy = n.sy
 
@@ -720,7 +728,7 @@ const CitationMap = forwardRef(function CitationMap(
       ctx.fill()
       ctx.globalCompositeOperation = 'source-over'
 
-      ctx.globalAlpha = progress
+      ctx.globalAlpha = progress * dim
 
       if (isHv) {
         ctx.strokeStyle = C_HALO
@@ -870,7 +878,10 @@ const CitationMap = forwardRef(function CitationMap(
     arrowHitZonesRef.current = tempZones
 
     // ── Labels (collision-free, drawn after all nodes) ──
-    const labelList = placeLabels(screens, inverse_z, ctx, elapsed)
+    // Hover-focus: while hovering, only the hovered node keeps its label — the rest
+    // disappear so the graph reads as one clean node instead of a wall of text.
+    const labelSource = hoverId ? screens.filter(n => n.id === hoverId) : screens
+    const labelList = placeLabels(labelSource, inverse_z, ctx, elapsed)
     ctx.textBaseline = 'top'
     ctx.textAlign    = 'left'
     for (const { n, text, lx, ly } of labelList) {

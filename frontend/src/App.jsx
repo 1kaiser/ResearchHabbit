@@ -462,9 +462,15 @@ export default function App() {
   // DOI search or a PDF-library lookup) — without this, the rank-based x-layout spreads
   // the two identical-id nodes to opposite screen edges, hiding them under the floating
   // sidebar/detail-panel overlays and leaving the map looking empty.
-  const mapNodes    = effectiveSeed
-    ? [effectiveSeed, ...results.filter(p => p.id !== effectiveSeed.id)]
-    : results
+  // Memoized: CitationMap resets its camera (pan/zoom) and replays the node entrance
+  // animation whenever its `nodes` prop gets a *new array reference* — without this,
+  // every re-render (e.g. clicking a node, which updates pendingDrillNodes/selected)
+  // rebuilt this array from scratch and made the whole map look like it "reloaded".
+  const mapNodes = useMemo(() => (
+    effectiveSeed
+      ? [effectiveSeed, ...results.filter(p => p.id !== effectiveSeed.id)]
+      : results
+  ), [effectiveSeed, results])
 
   // ── Shared: sidebar component ────────────────────────────────────────────────
   const sidebarEl = (
