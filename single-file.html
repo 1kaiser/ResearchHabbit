@@ -304,9 +304,14 @@ progress { width: 100%; height: 8px; }
     </div>
     <div id="settingsFeatureToggles"></div>
     <div class="field-group" style="margin-top:10px;">
-      <label>Cache</label>
+      <label>API response cache</label>
       <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;" id="cacheStats">—</div>
-      <button class="btn" id="clearCacheBtn">Clear cache</button>
+      <button class="btn" id="clearCacheBtn">Clear API cache</button>
+    </div>
+    <div class="field-group">
+      <label>PDF library cache</label>
+      <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;" id="pdfCacheStats">—</div>
+      <button class="btn" id="clearPdfCacheBtn">Clear PDF cache</button>
     </div>
     <div class="modal-actions">
       <button class="btn" id="settingsCancel">Cancel</button>
@@ -315,6 +320,7 @@ progress { width: 100%; height: 8px; }
   </div>
 </div>
 
+<input type="file" id="pdfFallbackInput" webkitdirectory multiple accept="application/pdf" style="display:none;">
 <div id="toast"></div>
 
 <script>
@@ -1136,13 +1142,301 @@ function refreshCacheStats() {
   if (!FEATURES.cacheInspector) return;
   const st = cacheStats();
   document.getElementById('cacheStats').textContent = `${st.memEntries} in-memory · ${st.localStorageEntries} in localStorage`;
+  document.getElementById('pdfCacheStats').textContent = `${pdfCacheCount()} PDFs cached`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION: Stubs for features implemented in later sections of this file.
 // Kept here so calls above never throw if those sections are trimmed out.
 // ═══════════════════════════════════════════════════════════════════════════
-function renderPdfLibrary() { document.getElementById('pdfPane').innerHTML = '<div class="feature-disabled-note">PDF library section not yet loaded</div>'; }
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: PDF Library (File System Access API, with fallback)
+//
+// FEASIBILITY NOTE (see also the plan write-up): folder access has no
+// browser equivalent to a server reading arbitrary local paths. The only
+// client-side option is showDirectoryPicker() (File System Access API),
+// which is Chromium-only (Chrome/Edge/Opera/Brave) — Firefox and Safari
+// don't implement it. Where unsupported, we fall back to a plain
+// <input type=file webkitdirectory> picker, which works everywhere: it
+// still reads/extracts/caches PDFs, it just can't remember the folder
+// across reloads or live-rescan it (no persisted handle).
+//
+// DOI extraction replaces the backend's PyMuPDF (fitz) call with a
+// zero-dependency, in-browser approach: regex the raw PDF bytes for a DOI
+// pattern (catches uncompressed metadata/XMP, which is how the backend's
+// own metadata-first strategy usually wins too), then best-effort inflate
+// FlateDecode content streams with the browser's native
+// DecompressionStream('deflate') (PDF's Flate = zlib = RFC1950, exactly
+// what that format string means) and regex the decoded text. This is less
+// robust than PyMuPDF's full text extraction but needs no CDN/library.
+// ═══════════════════════════════════════════════════════════════════════════
+const LS_PDF_CACHE_PREFIX = 'rh1_pdfc_';
+const IDB_NAME = 'rh1db', IDB_STORE = 'kv', IDB_HANDLE_KEY = 'pdfDir';
+
+const PdfState = {
+  supported: typeof window.showDirectoryPicker === 'function',
+  dirHandle: null, folderLabel: null, mode: null, // 'fsa' | 'fallback'
+  files: [], scanning: false, progress: { done: 0, total: 0, current: '' },
+  loadingStem: null, needsReconnect: false,
+};
+
+// ── DOI extraction ───────────────────────────────────────────────────────
+function bytesToLatin1String(bytes, start = 0, end = bytes.length) {
+  let s = '';
+  const CHUNK = 0x8000;
+  for (let i = start; i < end; i += CHUNK) s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(end, i + CHUNK)));
+  return s;
+}
+const DOI_RE = /10\.\d{4,9}(?:\.\d+)*\/[^\s"'<>\]\[)(]{3,80}/g;
+function cleanDoiMatch(m) { return m.replace(/[.,;)\]}|]+$/, ''); }
+
+function scanTextForDoi(text) {
+  const matches = [...text.matchAll(DOI_RE)].map(m => cleanDoiMatch(m[0]));
+  if (!matches.length) return null;
+  const markers = ['/Subject', '/Keywords', 'dc:identifier', 'prism:doi', 'doi.org'];
+  for (const marker of markers) {
+    const idx = text.indexOf(marker);
+    if (idx >= 0) {
+      const nearby = matches.find(m => Math.abs(text.indexOf(m) - idx) < 300);
+      if (nearby) return nearby;
+    }
+  }
+  return matches[0];
+}
+
+async function scanFlateStreamsForDoi(bytes, text) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const streamRe = /stream\r?\n/g;
+  let m, count = 0;
+  while ((m = streamRe.exec(text)) && count < 15) {
+    const start = m.index + m[0].length;
+    const end = text.indexOf('endstream', start);
+    if (end === -1) break;
+    const header = text.slice(Math.max(0, m.index - 400), m.index);
+    if (/FlateDecode/.test(header)) {
+      try {
+        const chunk = bytes.subarray(start, end);
+        const ds = new DecompressionStream('deflate'); // PDF FlateDecode = zlib = RFC1950
+        const decompressed = await new Response(new Blob([chunk]).stream().pipeThrough(ds)).arrayBuffer();
+        const decoded = bytesToLatin1String(new Uint8Array(decompressed));
+        const dm = decoded.match(DOI_RE);
+        if (dm) return cleanDoiMatch(dm[0]);
+      } catch { /* not a valid stream at this offset — skip, best-effort only */ }
+    }
+    count++;
+    streamRe.lastIndex = end + 9;
+  }
+  return null;
+}
+
+async function extractDoiFromPdfFile(file) {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const text = bytesToLatin1String(bytes);
+  return scanTextForDoi(text) || await scanFlateStreamsForDoi(bytes, text);
+}
+
+// ── localStorage cache of {stem -> {doi, paper}} ──────────────────────────
+function pdfCacheGet(stem) { try { return JSON.parse(localStorage.getItem(LS_PDF_CACHE_PREFIX + stem)); } catch { return null; } }
+function pdfCacheSet(stem, entry) {
+  try { localStorage.setItem(LS_PDF_CACHE_PREFIX + stem, JSON.stringify(entry)); }
+  catch { pruneLocalStorageCache(); try { localStorage.setItem(LS_PDF_CACHE_PREFIX + stem, JSON.stringify(entry)); } catch {} }
+}
+function pdfCacheCount() { return Object.keys(localStorage).filter(k => k.startsWith(LS_PDF_CACHE_PREFIX)).length; }
+function pdfCacheClearAll() { Object.keys(localStorage).filter(k => k.startsWith(LS_PDF_CACHE_PREFIX)).forEach(k => localStorage.removeItem(k)); }
+
+// ── IndexedDB: persist the FileSystemDirectoryHandle across reloads ───────
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGet(key) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+    req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+  });
+}
+async function idbSet(key, val) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(val, key);
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+  });
+}
+
+// ── Folder scanning ─────────────────────────────────────────────────────
+async function listPdfHandlesFromDir(dirHandle) {
+  const out = [];
+  async function walk(handle, depth) {
+    for await (const entry of handle.values()) {
+      if (entry.kind === 'file' && /\.pdf$/i.test(entry.name)) out.push(entry);
+      else if (entry.kind === 'directory' && depth < 2) await walk(entry, depth + 1);
+    }
+  }
+  await walk(dirHandle, 0);
+  return out;
+}
+
+function stemOf(name) { return name.replace(/\.pdf$/i, ''); }
+
+async function pdfLoadFromDirHandle(handle) {
+  PdfState.dirHandle = handle; PdfState.folderLabel = handle.name; PdfState.mode = 'fsa'; PdfState.needsReconnect = false;
+  const handles = await listPdfHandlesFromDir(handle);
+  PdfState.files = handles.map(h => ({ name: h.name, stem: stemOf(h.name), handle: h, cached: !!pdfCacheGet(stemOf(h.name)) }));
+  renderPdfLibrary();
+}
+
+async function pdfPickFolderFSA() {
+  try {
+    const handle = await window.showDirectoryPicker();
+    const perm = await handle.requestPermission({ mode: 'read' }).catch(() => 'granted'); // requestPermission may be undefined in some impls
+    if (perm && perm !== 'granted') { showToast('Permission denied'); return; }
+    await idbSet(IDB_HANDLE_KEY, handle);
+    await pdfLoadFromDirHandle(handle);
+  } catch (e) { if (e.name !== 'AbortError') showError(e.message); }
+}
+
+async function pdfReconnect() {
+  if (!PdfState.dirHandle) return;
+  const req = await PdfState.dirHandle.requestPermission({ mode: 'read' });
+  if (req === 'granted') await pdfLoadFromDirHandle(PdfState.dirHandle);
+  else showToast('Permission denied');
+}
+
+async function pdfTryRestoreHandle() {
+  if (!PdfState.supported) return;
+  try {
+    const handle = await idbGet(IDB_HANDLE_KEY);
+    if (!handle) return;
+    const perm = await handle.queryPermission({ mode: 'read' });
+    PdfState.dirHandle = handle; PdfState.folderLabel = handle.name; PdfState.mode = 'fsa';
+    if (perm === 'granted') await pdfLoadFromDirHandle(handle);
+    else { PdfState.needsReconnect = true; if (State.activeSection === 'pdf') renderPdfLibrary(); }
+  } catch { /* handle unreadable / IndexedDB unavailable — ignore, user can re-pick */ }
+}
+
+function pdfPickFolderFallback() { document.getElementById('pdfFallbackInput').click(); }
+
+function pdfHandleFallbackFiles(fileList) {
+  const files = Array.from(fileList).filter(f => /\.pdf$/i.test(f.name));
+  if (!files.length) return;
+  PdfState.mode = 'fallback'; PdfState.dirHandle = 'fallback'; // truthy sentinel so the picker screen doesn't re-show
+  PdfState.folderLabel = files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : 'Selected PDFs';
+  PdfState.files = files.map(f => ({ name: f.name, stem: stemOf(f.name), handle: f, cached: !!pdfCacheGet(stemOf(f.name)) }));
+  renderPdfLibrary();
+}
+
+// ── Scan / explore actions ─────────────────────────────────────────────
+async function pdfGetFile(f) { return f.handle.getFile ? await f.handle.getFile() : f.handle; }
+
+async function pdfScanAll() {
+  if (PdfState.scanning) return;
+  PdfState.scanning = true; PdfState.progress = { done: 0, total: PdfState.files.length, current: '' };
+  renderPdfLibrary();
+  for (const f of PdfState.files) {
+    if (f.cached) { PdfState.progress.done++; continue; }
+    PdfState.progress.current = f.name; renderPdfLibrary();
+    try {
+      const file = await pdfGetFile(f);
+      const doi = await extractDoiFromPdfFile(file);
+      if (!doi) { f.error = 'No DOI found'; }
+      else {
+        const paper = await API.getByDoi(doi);
+        pdfCacheSet(f.stem, { doi, paper });
+        f.cached = true; f.error = null;
+      }
+    } catch (e) { f.error = e.message; }
+    PdfState.progress.done++;
+    renderPdfLibrary();
+    await new Promise(r => setTimeout(r, 150)); // polite pacing (mirrors the backend's 0.4s throttle, lighter since there's no shared server)
+  }
+  PdfState.scanning = false; renderPdfLibrary();
+}
+
+async function pdfExploreFile(f) {
+  if (PdfState.loadingStem) return;
+  PdfState.loadingStem = f.stem; renderPdfLibrary();
+  try {
+    let entry = pdfCacheGet(f.stem); // Tier 1: instant cache hit
+    if (!entry) {
+      const file = await pdfGetFile(f);        // Tier 2: extract + live OpenAlex fetch
+      const doi = await extractDoiFromPdfFile(file);
+      if (!doi) throw new Error('No DOI found in this PDF');
+      const paper = await API.getByDoi(doi);
+      entry = { doi, paper };
+      pdfCacheSet(f.stem, entry);
+      f.cached = true;
+    }
+    selectPaper(entry.paper);
+    exploreInMap(entry.paper);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    PdfState.loadingStem = null; renderPdfLibrary();
+  }
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────
+function renderPdfLibrary() {
+  const pane = document.getElementById('pdfPane');
+  if (!FEATURES.pdfLibrary) { pane.innerHTML = '<div class="feature-disabled-note">PDF library disabled (FEATURES.pdfLibrary = false)</div>'; return; }
+
+  if (!PdfState.dirHandle) {
+    pane.innerHTML = `
+      <h3>📁 PDF Library</h3>
+      <p style="color:var(--text-dim);font-size:13px;max-width:520px;">Point to a local folder of PDFs. DOIs are extracted directly in the browser (no server) and OpenAlex metadata is cached in localStorage for instant lookup next time.</p>
+      ${PdfState.supported ? `
+        <button class="btn primary" id="pdfPickBtn">Choose folder…</button>
+        ${PdfState.needsReconnect ? `<button class="btn" id="pdfReconnectBtn" style="margin-left:8px;">Reconnect "${escapeHtml(PdfState.folderLabel || '')}"</button>` : ''}
+      ` : `
+        <div class="feature-disabled-note" style="padding:10px 0;max-width:520px;">
+          ⚠ Your browser doesn't support the File System Access API (<code>showDirectoryPicker</code>) —
+          that's currently Chrome / Edge / Opera / Brave only, not Firefox or Safari. Falling back to a
+          one-shot folder picker: it can still read, extract DOIs from, and cache your PDFs, it just can't
+          remember the folder across reloads or live-rescan it.
+        </div>
+        <button class="btn primary" id="pdfFallbackBtn">Choose folder (fallback)…</button>
+      `}
+    `;
+    const pickBtn = document.getElementById('pdfPickBtn'); if (pickBtn) pickBtn.addEventListener('click', pdfPickFolderFSA);
+    const reBtn = document.getElementById('pdfReconnectBtn'); if (reBtn) reBtn.addEventListener('click', pdfReconnect);
+    const fbBtn = document.getElementById('pdfFallbackBtn'); if (fbBtn) fbBtn.addEventListener('click', pdfPickFolderFallback);
+    return;
+  }
+
+  const cachedCount = PdfState.files.filter(f => f.cached).length;
+  pane.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+      <b>${escapeHtml(PdfState.folderLabel || 'Folder')}</b>
+      <span style="color:var(--text-faint);font-size:12px;">${PdfState.files.length} PDFs · ${cachedCount} cached</span>
+      <button class="pill" id="pdfScanAllBtn" ${PdfState.scanning ? 'disabled' : ''}>${PdfState.scanning ? 'Scanning…' : 'Scan All'}</button>
+      ${PdfState.mode === 'fsa' ? '<button class="pill" id="pdfRescanBtn">↻ Rescan folder</button>' : ''}
+    </div>
+    ${PdfState.scanning ? `<progress value="${PdfState.progress.done}" max="${Math.max(1, PdfState.progress.total)}"></progress>
+      <div style="font-size:11px;color:var(--text-faint);margin-bottom:8px;">${PdfState.progress.done}/${PdfState.progress.total} · ${escapeHtml(PdfState.progress.current)}</div>` : ''}
+    <div>
+      ${PdfState.files.map(f => `
+        <button class="pdf-file-btn" data-stem="${escapeHtml(f.stem)}" ${PdfState.loadingStem === f.stem ? 'disabled' : ''}>
+          ${PdfState.loadingStem === f.stem ? '<span class="spinner" style="width:12px;height:12px;"></span>' : (f.cached ? '✅' : '📄')}
+          ${escapeHtml(f.name)}
+          ${f.error ? `<span style="color:var(--red);font-size:10px;margin-left:6px;">${escapeHtml(f.error)}</span>` : ''}
+          ${f.cached ? '<span class="tag">cached</span>' : ''}
+        </button>`).join('')}
+    </div>
+  `;
+  document.getElementById('pdfScanAllBtn').addEventListener('click', pdfScanAll);
+  const rescanBtn = document.getElementById('pdfRescanBtn'); if (rescanBtn) rescanBtn.addEventListener('click', () => pdfLoadFromDirHandle(PdfState.dirHandle));
+  pane.querySelectorAll('.pdf-file-btn').forEach(btn => {
+    const f = PdfState.files.find(x => x.stem === btn.dataset.stem);
+    btn.addEventListener('click', () => pdfExploreFile(f));
+  });
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION: Citation Map (Canvas)
@@ -1410,6 +1704,7 @@ function exploreInMap(paper) {
   State.mapSeed = paper; State.mapStack = []; State.results = []; State.total = 0;
   State.diveContext = { type: 'explore', paper };
   State.view = 'map';
+  State.activeSection = 'search'; // leave 'pdf'/'library'/etc — those sections short-circuit renderAll() before the map ever paints
   renderAll();
 }
 
@@ -1458,7 +1753,18 @@ function initShell() {
     closeSettingsModal();
     showToast('Settings saved');
   });
-  document.getElementById('clearCacheBtn').addEventListener('click', () => { cacheClearAll(); refreshCacheStats(); showToast('Cache cleared'); });
+  document.getElementById('clearCacheBtn').addEventListener('click', () => { cacheClearAll(); refreshCacheStats(); showToast('API cache cleared'); });
+  document.getElementById('clearPdfCacheBtn').addEventListener('click', () => {
+    pdfCacheClearAll();
+    PdfState.files.forEach(f => { f.cached = false; });
+    refreshCacheStats();
+    showToast('PDF cache cleared');
+  });
+
+  if (FEATURES.pdfLibrary) {
+    document.getElementById('pdfFallbackInput').addEventListener('change', (e) => pdfHandleFallbackFiles(e.target.files));
+    pdfTryRestoreHandle();
+  }
 
   renderAll();
 }
