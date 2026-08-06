@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ResearchHabbit — Single File</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════════
+   SECTION: Global Styles
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f7f7f8;
+  --panel: #ffffff;
+  --border: #e5e5e8;
+  --text: #1a1a1a;
+  --text-dim: #6b7280;
+  --text-faint: #9ca3af;
+  --accent: #3b82f6;
+  --accent-dark: #1d4ed8;
+  --green: #10b981;
+  --red: #ef4444;
+  --sidebar-w: 240px;
+  --detail-w: 380px;
+  --radius: 8px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 14px;
+}
+button { font-family: inherit; cursor: pointer; }
+input, select, textarea { font-family: inherit; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+#topbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px; border-bottom: 1px solid var(--border);
+  background: var(--panel); height: 52px; flex-shrink: 0;
+}
+#topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+#searchForm { flex: 1; display: flex; max-width: 560px; }
+#searchInput {
+  flex: 1; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--radius) 0 0 var(--radius);
+  outline: none; font-size: 13px;
+}
+#searchInput:focus { border-color: var(--accent); }
+#searchForm button {
+  padding: 7px 14px; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  border-radius: 0 var(--radius) var(--radius) 0; font-size: 13px;
+}
+.icon-btn {
+  border: 1px solid var(--border); background: var(--panel); border-radius: 6px;
+  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim); flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--bg-alt); color: var(--text); }
+.icon-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+#layout { display: flex; height: calc(100vh - 52px); }
+
+#sidebar {
+  width: var(--sidebar-w); flex-shrink: 0; border-right: 1px solid var(--border);
+  background: var(--bg-alt); overflow-y: auto; padding: 12px 8px; display: flex; flex-direction: column;
+}
+#sidebar.collapsed { display: none; }
+.nav-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px;
+  color: var(--text); border: none; background: none; width: 100%; text-align: left; font-size: 13px;
+}
+.nav-item:hover { background: #ececee; }
+.nav-item.active { background: var(--accent); color: #fff; }
+.nav-item .badge {
+  margin-left: auto; font-size: 11px; background: rgba(0,0,0,0.08); border-radius: 10px; padding: 1px 7px;
+}
+.nav-item.active .badge { background: rgba(255,255,255,0.25); }
+.sidebar-section-title {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-faint);
+  margin: 14px 8px 4px; display: flex; align-items: center; justify-content: space-between;
+}
+.collection-item { display: flex; align-items: center; gap: 8px; }
+.collection-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+#sidebarFooter { margin-top: auto; padding: 8px; font-size: 11px; color: var(--text-faint); display: flex; flex-direction: column; gap: 4px; }
+
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#filterbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border);
+  flex-wrap: wrap; flex-shrink: 0;
+}
+.pill {
+  border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 5px 12px;
+  font-size: 12px; color: var(--text-dim);
+}
+.pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pill:hover { border-color: var(--accent); }
+select.pill { appearance: none; padding-right: 22px; }
+
+#contentBody { flex: 1; display: flex; min-height: 0; }
+#listPane { flex: 1; overflow-y: auto; padding: 10px 14px; min-width: 0; }
+#listPane.split { flex: 0 0 42%; border-right: 1px solid var(--border); }
+#mapPane { flex: 1; position: relative; min-width: 0; display: none; }
+#mapPane.visible { display: block; }
+#mapCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
+#mapPrevLayer { position: absolute; inset: 0; filter: blur(6px) brightness(0.9); opacity: 0.55; pointer-events: none; }
+
+#breadcrumbBar { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--border); overflow-x: auto; white-space: nowrap; }
+#breadcrumbBar:empty { display: none; }
+.crumb { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bg-alt); border: 1px solid var(--border); color: var(--text-dim); }
+.crumb.current { background: var(--accent); color: #fff; border-color: var(--accent); }
+#backBtn { font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); }
+#backBtn:hover { background: var(--bg-alt); }
+
+.paper-card {
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px;
+  cursor: pointer; position: relative; background: var(--panel);
+}
+.paper-card:hover { border-color: var(--accent); }
+.paper-card.selected { border-color: var(--accent); background: #eff6ff; }
+.paper-card .nick-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-faint); margin-bottom: 3px; }
+.paper-card .year-chip { border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+.paper-card .title { font-size: 13.5px; font-weight: 600; line-height: 1.35; margin-bottom: 4px; }
+.paper-card .journal { font-size: 12px; color: var(--text-dim); background: none; border: none; padding: 0; text-align: left; }
+.paper-card .journal:hover { text-decoration: underline; }
+.paper-card .foot-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 11px; color: var(--text-dim); }
+.oa-badge { color: var(--green); font-weight: 600; }
+.save-toggle {
+  position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; justify-content: center;
+}
+.save-toggle.saved { background: var(--accent); border-color: var(--accent); color: #fff; }
+.paper-card.compact .title { font-size: 12.5px; margin: 0; }
+.paper-card.compact .nick-row { display: inline; margin-right: 6px; }
+
+#detailPane {
+  width: var(--detail-w); flex-shrink: 0; border-left: 1px solid var(--border); overflow-y: auto;
+  padding: 16px; display: none; background: var(--panel);
+}
+#detailPane.visible { display: block; }
+#detailPane h2 { font-size: 17px; line-height: 1.35; margin: 6px 0; }
+#detailPane .meta-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+#detailPane .journal-line { font-size: 13px; color: var(--text-dim); margin-bottom: 6px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.chip {
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg-alt); border: 1px solid var(--border);
+}
+.chip.clickable { cursor: pointer; }
+.chip.clickable:hover { border-color: var(--accent); }
+.detail-section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-faint); margin: 14px 0 4px; }
+.abstract-text { font-size: 13px; line-height: 1.55; color: var(--text); }
+.dive-footer { display: flex; gap: 6px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dive-btn { flex: 1; padding: 8px 4px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); text-align: center; }
+.dive-btn:hover { border-color: var(--accent); background: #eff6ff; }
+.dive-btn .n { display: block; font-weight: 700; font-size: 13px; }
+
+#loadingIndicator { text-align: center; padding: 30px; color: var(--text-faint); font-size: 13px; }
+#emptyState { text-align: center; padding: 60px 20px; color: var(--text-faint); }
+#errorBanner { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; }
+#errorBanner:empty { display: none; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: none;
+  align-items: center; justify-content: center; z-index: 100;
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+  background: var(--panel); border-radius: 10px; width: 440px; max-width: 92vw; max-height: 85vh; overflow-y: auto;
+  padding: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+}
+.modal-box h3 { margin: 0 0 14px; font-size: 16px; }
+.field-group { margin-bottom: 14px; }
+.field-group label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+.field-group input[type=text], .field-group input[type=email] {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+}
+.field-hint { font-size: 11px; color: var(--text-faint); margin-top: 3px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:hover { filter: brightness(0.97); }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.toggle-row:last-child { border-bottom: none; }
+.switch { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch .slider { position: absolute; inset: 0; background: var(--border); border-radius: 20px; transition: 0.15s; }
+.switch .slider::before { content: ''; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: 0.15s; }
+.switch input:checked + .slider { background: var(--accent); }
+.switch input:checked + .slider::before { transform: translateX(16px); }
+
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: #1a1a1a; color: #fff; padding: 8px 16px; border-radius: 6px; font-size: 12.5px;
+  display: none; z-index: 200;
+}
+#toast.show { display: block; }
+
+/* Map tooltip */
+#mapTooltip {
+  position: absolute; background: #1a1a1a; color: #fff; padding: 8px 10px; border-radius: 6px;
+  font-size: 12px; max-width: 260px; pointer-events: none; display: none; z-index: 20; line-height: 1.4;
+}
+#mapControls { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 10; }
+#mapAxisPanel { position: absolute; top: 10px; left: 10px; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; display: flex; gap: 10px; }
+#mapAxisPanel select { font-size: 11px; }
+
+/* PDF library */
+#pdfPane { padding: 16px; overflow-y: auto; flex: 1; }
+.pdf-file-btn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; width: 100%; text-align: left; background: var(--panel); font-size: 12.5px; }
+.pdf-file-btn:hover { border-color: var(--accent); }
+.pdf-file-btn .tag { margin-left: auto; font-size: 10px; color: var(--green); border: 1px solid var(--green); border-radius: 4px; padding: 1px 5px; }
+progress { width: 100%; height: 8px; }
+
+.hidden { display: none !important; }
+.feature-disabled-note { font-size: 12px; color: var(--text-faint); font-style: italic; padding: 10px; }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <button id="sidebarToggle" class="icon-btn" title="Toggle sidebar">☰</button>
+  <div class="brand">🐇 ResearchHabbit <span style="font-weight:400;color:var(--text-faint);font-size:11px;">single-file</span></div>
+  <form id="searchForm">
+    <input id="searchInput" type="text" placeholder="Search 250M+ papers, or paste a DOI…" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <div style="flex:1"></div>
+  <button id="viewCompact" class="icon-btn" title="Compact list">≡</button>
+  <button id="viewVerbose" class="icon-btn active" title="Detailed list">☰</button>
+  <button id="viewSplit" class="icon-btn" title="Split: list + map">⬓</button>
+  <button id="viewMap" class="icon-btn" title="Citation map">◉</button>
+  <button id="settingsBtn" class="icon-btn" title="Settings">⚙</button>
+</div>
+
+<div id="layout">
+  <div id="sidebar">
+    <button class="nav-item" data-section="recent">🕐 Recently Found <span class="badge" id="badgeRecent">0</span></button>
+    <button class="nav-item" data-section="library">📄 All Articles <span class="badge" id="badgeLibrary">0</span></button>
+    <button class="nav-item" data-section="reading">🔖 Reading List <span class="badge" id="badgeReading">0</span></button>
+    <button class="nav-item" data-section="pdf">📁 PDF Library</button>
+
+    <div class="sidebar-section-title">Collections <button id="newCollectionBtn" class="icon-btn" style="width:22px;height:22px;">+</button></div>
+    <div id="collectionsList"></div>
+    <div id="newCollectionForm" class="hidden" style="padding:8px;">
+      <input id="newCollectionName" type="text" placeholder="Collection name" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;margin-bottom:6px;">
+      <div style="display:flex;gap:6px;">
+        <button id="newCollectionCreate" class="btn primary" style="flex:1;padding:5px;font-size:12px;">Create</button>
+        <button id="newCollectionCancel" class="btn" style="flex:1;padding:5px;font-size:12px;">Cancel</button>
+      </div>
+    </div>
+
+    <div id="sidebarFooter">
+      <a href="#" id="exportBibtex">Export library · BibTeX</a>
+      <a href="#" id="exportRis">Export library · RIS</a>
+      <span>Powered by <a href="https://openalex.org" target="_blank">OpenAlex</a></span>
+    </div>
+  </div>
+
+  <div id="main">
+    <div id="breadcrumbBar"></div>
+    <div id="filterbar"></div>
+    <div id="errorBannerWrap" style="padding:0 14px;"><div id="errorBanner"></div></div>
+    <div id="contentBody">
+      <div id="listPane"></div>
+      <div id="mapPane">
+        <div id="mapAxisPanel"></div>
+        <canvas id="mapCanvas"></canvas>
+        <div id="mapTooltip"></div>
+        <div id="mapControls">
+          <button class="icon-btn" id="mapZoomIn" title="Zoom in">+</button>
+          <button class="icon-btn" id="mapZoomOut" title="Zoom out">−</button>
+          <button class="icon-btn" id="mapFit" title="Fit to view">⤢</button>
+        </div>
+      </div>
+      <div id="pdfPane" style="display:none;"></div>
+    </div>
+  </div>
+
+  <aside id="detailPane"></aside>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal-box">
+    <h3>⚙ Settings</h3>
+    <div class="field-group">
+      <label>OpenAlex polite-pool email (mailto)</label>
+      <input type="email" id="settingMailto" placeholder="you@example.com">
+      <div class="field-hint">A working default is pre-filled. Change it to your own email to use your own polite-pool identity — this is the closest thing OpenAlex has to an API key; it's free and optional.</div>
+    </div>
+    <div class="field-group">
+      <label>OpenAlex API key (optional, for premium rate limits)</label>
+      <input type="text" id="settingApiKey" placeholder="leave blank unless you have one">
+      <div class="field-hint">Not required. Only set this if OpenAlex has issued you a premium key.</div>
+    </div>
+    <div id="settingsFeatureToggles"></div>
+    <div class="field-group" style="margin-top:10px;">
+      <label>Cache</label>
+      <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;" id="cacheStats">—</div>
+      <button class="btn" id="clearCacheBtn">Clear cache</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="settingsCancel">Cancel</button>
+      <button class="btn primary" id="settingsSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Feature Flags — flip any of these to disable a feature block.
+// Every major capability in this app checks its own flag before doing
+// anything, so turning one off degrades gracefully instead of crashing.
+// ═══════════════════════════════════════════════════════════════════════════
+const FEATURES = {
+  search:          true,   // OpenAlex search + DOI lookup
+  paperDetail:      true,   // right-hand detail panel
+  citationMap:      true,   // canvas citation map
+  mapDrillDown:     true,   // click-to-drill + back stack on the map
+  library:          true,   // save/unsave papers (localStorage)
+  collections:      true,   // named collections
+  readingList:      true,   // bookmark / reading list
+  exportBibtex:     true,   // BibTeX / RIS export
+  pdfLibrary:       true,   // local PDF folder via File System Access API
+  settingsPanel:    true,   // settings modal (mailto / api key / toggles)
+  cacheInspector:   true,   // cache size + clear-cache UI inside Settings
+  semanticScholar:  false,  // NOT IMPLEMENTED in this single-file port.
+                             // The original app can switch to Semantic
+                             // Scholar as a second source; this port focuses
+                             // on OpenAlex only (per the original ask). Left
+                             // here as a documented stub so it's an explicit
+                             // decision, not a silent omission.
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Constants & Settings
+// ═══════════════════════════════════════════════════════════════════════════
+const OPENALEX = 'https://api.openalex.org';
+const DEFAULT_MAILTO = '21mce312@nith.ac.in';   // "the provided default openalex key" — a working polite-pool email baked in
+const WORK_SELECT = 'id,doi,display_name,publication_year,publication_date,cited_by_count,' +
+  'referenced_works_count,authorships,primary_location,abstract_inverted_index,open_access,' +
+  'concepts,related_works,referenced_works,type,biblio,ids,topics,keywords';
+const LS_SETTINGS_KEY = 'rh1_settings';
+const LS_LIBRARY_KEY  = 'rh1_library';
+const LS_COLLECTIONS_KEY = 'rh1_collections';
+const LS_READING_KEY  = 'rh1_reading_list';
+const LS_RECENT_PAPERS_KEY = 'rh1_recent_papers';
+
+function getSettings() {
+  try { return JSON.parse(localStorage.getItem(LS_SETTINGS_KEY)) || {}; }
+  catch { return {}; }
+}
+function setSettings(patch) {
+  const s = { ...getSettings(), ...patch };
+  localStorage.setItem(LS_SETTINGS_KEY, JSON.stringify(s));
+  return s;
+}
+function getMailto()  { return getSettings().mailto  || DEFAULT_MAILTO; }
+function getApiKey()  { return getSettings().apiKey  || ''; }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: LocalStorage Cache Layer
+// Mirrors the original app's two-tier client cache (api.js): L1 = in-memory
+// Map (instant, per-session), L2 = localStorage (survives reloads). Same TTL
+// scheme as the FastAPI backend's own server-side cache: 1h default, 5min
+// for search results (more volatile). Toggle FEATURES.* elsewhere; this
+// layer itself is always on since everything depends on it.
+// ═══════════════════════════════════════════════════════════════════════════
+const CACHE_TTL_DEFAULT = 3600_000; // 1h in ms
+const CACHE_TTL_SEARCH  = 300_000;  // 5min in ms
+const LS_CACHE_PREFIX = 'rh1_c_';
+
+const _memCache = new Map(); // key -> {data, expires}
+
+function cacheGet(key) {
+  const hit = _memCache.get(key);
+  if (hit) {
+    if (Date.now() < hit.expires) return hit.data;
+    _memCache.delete(key);
+  }
+  try {
+    const raw = localStorage.getItem(LS_CACHE_PREFIX + key);
+    if (!raw) return null;
+    const { data, expires } = JSON.parse(raw);
+    if (Date.now() > expires) { localStorage.removeItem(LS_CACHE_PREFIX + key); return null; }
+    _memCache.set(key, { data, expires }); // promote L2 hit back into L1
+    return data;
+  } catch { return null; }
+}
+function cacheSet(key, data, ttl = CACHE_TTL_DEFAULT) {
+  const expires = Date.now() + ttl;
+  _memCache.set(key, { data, expires });
+  try {
+    localStorage.setItem(LS_CACHE_PREFIX + key, JSON.stringify({ data, expires }));
+  } catch {
+    pruneLocalStorageCache();
+    try { localStorage.setItem(LS_CACHE_PREFIX + key, JSON.stringify({ data, expires })); } catch {}
+  }
+}
+function pruneLocalStorageCache() {
+  const entries = Object.keys(localStorage)
+    .filter(k => k.startsWith(LS_CACHE_PREFIX))
+    .map(k => { try { return [k, JSON.parse(localStorage.getItem(k)).expires]; } catch { return [k, 0]; } })
+    .sort((a, b) => a[1] - b[1]);
+  entries.slice(0, Math.ceil(entries.length / 2)).forEach(([k]) => localStorage.removeItem(k));
+}
+function cacheClearAll() {
+  _memCache.clear();
+  Object.keys(localStorage).filter(k => k.startsWith(LS_CACHE_PREFIX)).forEach(k => localStorage.removeItem(k));
+}
+function cacheStats() {
+  const l2 = Object.keys(localStorage).filter(k => k.startsWith(LS_CACHE_PREFIX)).length;
+  return { memEntries: _memCache.size, localStorageEntries: l2 };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: OpenAlex API Client
+// Direct browser → api.openalex.org calls (CORS-enabled, no key required).
+// Ports backend/main.py's oa_get / adapt_oa / norm_oa_id / reconstruct_abstract
+// 1:1 so paper objects have the same shape the rest of the UI expects.
+// ═══════════════════════════════════════════════════════════════════════════
+function normOaId(raw) {
+  if (!raw) return '';
+  return raw.startsWith('https://openalex.org/') ? raw.split('/').pop() : raw;
+}
+
+function reconstructAbstract(inv) {
+  if (!inv) return '';
+  try {
+    let maxPos = -1;
+    for (const positions of Object.values(inv)) for (const p of positions) if (p > maxPos) maxPos = p;
+    const words = new Array(maxPos + 1).fill('');
+    for (const [word, positions] of Object.entries(inv)) for (const p of positions) words[p] = word;
+    return words.join(' ');
+  } catch { return ''; }
+}
+
+async function oaGet(path, params = {}, ttl = CACHE_TTL_DEFAULT) {
+  if (!FEATURES.search) throw new Error('Search feature is disabled (FEATURES.search = false)');
+  const p = { mailto: getMailto(), ...params };
+  const apiKey = getApiKey();
+  if (apiKey) p.api_key = apiKey;
+  const cacheKey = OPENALEX + path + '|' + JSON.stringify(Object.entries(p).sort());
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+  const url = new URL(OPENALEX + path);
+  Object.entries(p).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v); });
+  const res = await fetch(url.toString());
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`OpenAlex ${res.status}: ${body.slice(0, 200) || res.statusText}`);
+  }
+  const data = await res.json();
+  cacheSet(cacheKey, data, ttl);
+  return data;
+}
+
+function adaptOaWork(w) {
+  const oaId = normOaId(w.id || '');
+  const authors = (w.authorships || [])
+    .filter(a => a.author && a.author.display_name)
+    .map(a => a.author.display_name);
+  const authorships = (w.authorships || []).map(a => ({
+    id: normOaId((a.author || {}).id || ''),
+    name: (a.author || {}).display_name,
+    orcid: (a.author || {}).orcid,
+    position: a.author_position,
+    is_corresponding: a.is_corresponding,
+    institutions: (a.institutions || []).map(i => ({
+      name: i.display_name, ror: i.ror, country_code: i.country_code, type: i.type,
+    })),
+  }));
+  const doi = (w.doi || '').replace('https://doi.org/', '');
+  const loc = w.primary_location || {};
+  const source = loc.source || {};
+  const oa = w.open_access || {};
+  const biblio = w.biblio || {};
+  const ids = w.ids || {};
+  const concepts = (w.concepts || []).slice(0, 5).map(c => c.display_name);
+  const topics = (w.topics || []).map(t => ({
+    name: t.display_name, score: t.score,
+    subfield: (t.subfield || {}).display_name, field: (t.field || {}).display_name, domain: (t.domain || {}).display_name,
+  }));
+  const keywords = (w.keywords || []).map(k => k.keyword).filter(Boolean);
+  return {
+    id: oaId,
+    source: 'oa',
+    doi,
+    title: w.display_name || w.title || '(no title)',
+    year: w.publication_year,
+    publication_date: w.publication_date,
+    citation_count: w.cited_by_count || 0,
+    authors,
+    authorships,
+    journal: source.display_name || '',
+    journal_issn_l: source.issn_l,
+    publisher: source.host_organization_name,
+    abstract: reconstructAbstract(w.abstract_inverted_index),
+    open_access_url: oa.oa_url,
+    is_oa: oa.is_oa,
+    oa_status: oa.oa_status,
+    concepts,
+    topics,
+    primary_topic: (w.primary_topic || {}).display_name,
+    keywords,
+    reference_count: w.referenced_works_count ?? (w.referenced_works || []).length,
+    referenced_works: (w.referenced_works || []).map(normOaId),
+    related_works: (w.related_works || []).map(normOaId),
+    type: w.type,
+    volume: biblio.volume, issue: biblio.issue, first_page: biblio.first_page, last_page: biblio.last_page,
+    mag_id: ids.mag, pmid: ids.pmid, pmcid: ids.pmcid,
+  };
+}
+
+const API = {
+  async search(q, page = 1, filters = {}) {
+    const filterParts = [];
+    if (filters.years && filters.years.length) filterParts.push(`publication_year:${filters.years.join('|')}`);
+    else if (filters.year_from && filters.year_to) filterParts.push(`publication_year:${filters.year_from}-${filters.year_to}`);
+    else if (filters.year_from) filterParts.push(`publication_year:>${filters.year_from - 1}`);
+    else if (filters.year_to) filterParts.push(`publication_year:<${filters.year_to + 1}`);
+    if (filters.journal) filterParts.push(`primary_location.source.display_name.search:${filters.journal}`);
+    const sortMap = { cited: 'cited_by_count:desc', recent: 'publication_date:desc', oldest: 'publication_date:asc' };
+    const params = {
+      search: q, 'per-page': 20, page, select: WORK_SELECT,
+      sort: sortMap[filters.sort] || 'relevance_score:desc',
+    };
+    if (filterParts.length) params.filter = filterParts.join(',');
+    const data = await oaGet('/works', params, CACHE_TTL_SEARCH);
+    return { results: (data.results || []).map(adaptOaWork), total: (data.meta || {}).count || 0 };
+  },
+  async getByDoi(doi) {
+    const clean = doi.replace('https://doi.org/', '').trim();
+    const key = 'paper:doi:' + clean;
+    const cached = cacheGet(key);
+    if (cached) return cached;
+    const data = await oaGet(`/works/doi:${encodeURIComponent(clean)}`);
+    const paper = adaptOaWork(data);
+    cacheSet(key, paper);
+    return paper;
+  },
+  async getPaper(id) {
+    const key = 'paper:' + id;
+    const cached = cacheGet(key);
+    if (cached) return cached;
+    const data = await oaGet(`/works/${id}`);
+    const paper = adaptOaWork(data);
+    cacheSet(key, paper);
+    return paper;
+  },
+  async getReferences(id, page = 1) {
+    const perPage = 50;
+    if (page === 1) {
+      const cached = cacheGet('refs:' + id);
+      if (cached) return cached;
+    }
+    const work = await oaGet(`/works/${id}`, { select: 'referenced_works' });
+    const refIds = (work.referenced_works || []).map(normOaId);
+    if (!refIds.length) return { results: [], total: 0 };
+    const start = (page - 1) * perPage;
+    const batch = refIds.slice(start, start + perPage);
+    if (!batch.length) return { results: [], total: refIds.length };
+    const data = await oaGet('/works', { filter: `ids.openalex:${batch.join('|')}`, 'per-page': perPage, select: WORK_SELECT });
+    const result = { results: (data.results || []).map(adaptOaWork), total: refIds.length };
+    if (page === 1) cacheSet('refs:' + id, result);
+    return result;
+  },
+  async getCitations(id, page = 1) {
+    if (page === 1) {
+      const cached = cacheGet('cites:' + id);
+      if (cached) return cached;
+    }
+    const data = await oaGet('/works', { filter: `cites:${id}`, 'per-page': 50, page, sort: 'cited_by_count:desc', select: WORK_SELECT });
+    const result = { results: (data.results || []).map(adaptOaWork), total: (data.meta || {}).count || 0 };
+    if (page === 1) cacheSet('cites:' + id, result);
+    return result;
+  },
+  async getSimilar(id) {
+    const cached = cacheGet('similar:' + id);
+    if (cached) return cached;
+    const work = await oaGet(`/works/${id}`, { select: 'related_works' });
+    const related = (work.related_works || []).map(normOaId).slice(0, 20);
+    if (!related.length) return { results: [], total: 0 };
+    const data = await oaGet('/works', { filter: `ids.openalex:${related.join('|')}`, 'per-page': 20, select: WORK_SELECT });
+    const result = { results: (data.results || []).map(adaptOaWork), total: related.length };
+    cacheSet('similar:' + id, result);
+    return result;
+  },
+  async getAuthorWorks(authorId, page = 1) {
+    if (page === 1) {
+      const cached = cacheGet('author:' + authorId);
+      if (cached) return cached;
+    }
+    const data = await oaGet('/works', { filter: `authorships.author.id:${authorId}`, 'per-page': 50, page, sort: 'cited_by_count:desc', select: WORK_SELECT });
+    const result = { results: (data.results || []).map(adaptOaWork), total: (data.meta || {}).count || 0 };
+    if (page === 1) cacheSet('author:' + authorId, result);
+    return result;
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Library / Collections / Reading List Store
+// Replaces the FastAPI + SQLite backend (backend/main.py Library/Collections
+// routes) with a flat localStorage JSON store. Same shape as before: papers
+// keyed by OpenAlex id, collections have id/name/color, reading list is a
+// simple id set.
+// ═══════════════════════════════════════════════════════════════════════════
+const Store = {
+  _read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
+  _write(key, val) { localStorage.setItem(key, JSON.stringify(val)); },
+
+  listLibrary() { return this._read(LS_LIBRARY_KEY, []); },
+  savePaper(paper, collectionId = 'uncategorized') {
+    if (!FEATURES.library) return;
+    const lib = this.listLibrary();
+    const idx = lib.findIndex(p => p.id === paper.id);
+    const entry = { ...paper, collection_ids: Array.from(new Set([...(idx >= 0 ? lib[idx].collection_ids || [] : []), collectionId])) };
+    if (idx >= 0) lib[idx] = entry; else lib.push(entry);
+    this._write(LS_LIBRARY_KEY, lib);
+  },
+  unsavePaper(paperId) {
+    this._write(LS_LIBRARY_KEY, this.listLibrary().filter(p => p.id !== paperId));
+  },
+  addToCollection(paperId, collectionId) {
+    const lib = this.listLibrary();
+    const p = lib.find(x => x.id === paperId);
+    if (p) { p.collection_ids = Array.from(new Set([...(p.collection_ids || []), collectionId])); this._write(LS_LIBRARY_KEY, lib); }
+  },
+  removeFromCollection(paperId, collectionId) {
+    const lib = this.listLibrary();
+    const p = lib.find(x => x.id === paperId);
+    if (p) { p.collection_ids = (p.collection_ids || []).filter(c => c !== collectionId); this._write(LS_LIBRARY_KEY, lib); }
+  },
+
+  listCollections() {
+    const cols = this._read(LS_COLLECTIONS_KEY, null);
+    if (cols) return cols;
+    const seed = [{ id: 'uncategorized', name: 'Uncategorized', color: '#6b7280' }];
+    this._write(LS_COLLECTIONS_KEY, seed);
+    return seed;
+  },
+  createCollection(name, color) {
+    const cols = this.listCollections();
+    const id = Math.random().toString(36).slice(2, 10);
+    cols.push({ id, name, color });
+    this._write(LS_COLLECTIONS_KEY, cols);
+    return { id, name, color };
+  },
+
+  getReadingList() { return this._read(LS_READING_KEY, []); },
+  addToReadingList(paper) {
+    const rl = this.getReadingList();
+    if (!rl.find(p => p.id === paper.id)) { rl.unshift(paper); this._write(LS_READING_KEY, rl); }
+  },
+  removeFromReadingList(paperId) {
+    this._write(LS_READING_KEY, this.getReadingList().filter(p => p.id !== paperId));
+  },
+
+  getRecentPapers() { return this._read(LS_RECENT_PAPERS_KEY, []); },
+  addRecentPaper(paper) {
+    const rp = this.getRecentPapers().filter(p => p.id !== paper.id);
+    rp.unshift(paper);
+    this._write(LS_RECENT_PAPERS_KEY, rp.slice(0, 12));
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Export (BibTeX / RIS)
+// Pure client-side port of backend/main.py's _papers_to_bibtex / _papers_to_ris.
+// ═══════════════════════════════════════════════════════════════════════════
+function papersToBibtex(papers) {
+  return papers.map(p => {
+    const pid = (p.id || 'unknown').replace(/[/:]/g, '_');
+    const lines = [`@article{${pid},`, `  title   = {${p.title || ''}},`, `  author  = {${(p.authors || []).join(' and ')}},`];
+    if (p.year) lines.push(`  year    = {${p.year}},`);
+    if (p.journal) lines.push(`  journal = {${p.journal}},`);
+    if (p.doi) lines.push(`  doi     = {${p.doi}},`);
+    const url = p.open_access_url || (p.doi ? `https://doi.org/${p.doi}` : '');
+    if (url) lines.push(`  url     = {${url}},`);
+    lines.push('}', '');
+    return lines.join('\n');
+  }).join('\n');
+}
+function papersToRis(papers) {
+  return papers.map(p => {
+    const lines = ['TY  - JOUR', `TI  - ${p.title || ''}`];
+    (p.authors || []).forEach(a => lines.push(`AU  - ${a}`));
+    if (p.year) lines.push(`PY  - ${p.year}`);
+    if (p.journal) lines.push(`JO  - ${p.journal}`);
+    if (p.doi) lines.push(`DO  - ${p.doi}`);
+    if (p.abstract) lines.push(`AB  - ${p.abstract}`);
+    lines.push('ER  - ', '');
+    return lines.join('\n');
+  }).join('\n');
+}
+function downloadText(filename, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: App State
+// ═══════════════════════════════════════════════════════════════════════════
+const State = {
+  view: 'verbose',           // verbose | compact | split | map
+  activeSection: 'search',   // search | recent | library | reading | pdf | collection
+  activeCollection: null,
+  query: '',
+  results: [], total: 0, loading: false, error: null,
+  filters: { sort: 'relevance', year_from: null, year_to: null, years: [], journal: null },
+  selected: null,
+  diveContext: null,         // {type, paper|author}
+  mapStack: [],               // drill-down layer history
+  mapSeed: null,
+};
+
+function fmtCount(n) {
+  if (n == null) return '0';
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(n);
+}
+function nicknameShort(paper) {
+  const last = ((paper.authors && paper.authors[0]) || 'Unknown').split(' ').pop();
+  return `${last}, ${paper.year || '?'}`;
+}
+function showToast(msg, ms = 2500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+function showError(msg) {
+  document.getElementById('errorBanner').textContent = msg || '';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Rendering — Sidebar
+// ═══════════════════════════════════════════════════════════════════════════
+function renderSidebar() {
+  document.querySelectorAll('.nav-item[data-section]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.section === State.activeSection);
+  });
+  document.getElementById('badgeRecent').textContent = Store.getRecentPapers().length;
+  document.getElementById('badgeLibrary').textContent = Store.listLibrary().length;
+  document.getElementById('badgeReading').textContent = Store.getReadingList().length;
+
+  const list = document.getElementById('collectionsList');
+  if (!FEATURES.collections) { list.innerHTML = '<div class="feature-disabled-note">Collections disabled</div>'; return; }
+  const cols = Store.listCollections();
+  const lib = Store.listLibrary();
+  list.innerHTML = cols.map(c => {
+    const n = lib.filter(p => (p.collection_ids || []).includes(c.id)).length;
+    const active = State.activeSection === 'collection' && State.activeCollection && State.activeCollection.id === c.id;
+    return `<button class="nav-item collection-item${active ? ' active' : ''}" data-collection="${c.id}">
+      <span class="collection-dot" style="background:${c.color}"></span>${escapeHtml(c.name)}
+      <span class="badge">${n}</span></button>`;
+  }).join('');
+  list.querySelectorAll('[data-collection]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const col = cols.find(c => c.id === btn.dataset.collection);
+      State.activeSection = 'collection'; State.activeCollection = col;
+      renderAll();
+    });
+  });
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Rendering — Filter Bar
+// ═══════════════════════════════════════════════════════════════════════════
+function renderFilterBar() {
+  const bar = document.getElementById('filterbar');
+  const f = State.filters;
+  const currentYear = new Date().getFullYear();
+  const presets = [
+    { label: 'Any year', from: null, to: null },
+    { label: 'Last 5 yr', from: currentYear - 5, to: currentYear },
+    { label: 'Last 10 yr', from: currentYear - 10, to: currentYear },
+    { label: '2000s', from: 2000, to: 2009 },
+    { label: '1990s', from: 1990, to: 1999 },
+  ];
+  bar.innerHTML = `
+    <select class="pill" id="sortSelect">
+      <option value="relevance">Relevance</option>
+      <option value="cited">Most cited</option>
+      <option value="recent">Most recent</option>
+      <option value="oldest">Oldest first</option>
+    </select>
+    ${presets.map(p => `<button class="pill preset-btn" data-from="${p.from ?? ''}" data-to="${p.to ?? ''}">${p.label}</button>`).join('')}
+    ${(f.year_from || f.year_to || (f.years && f.years.length) || f.journal) ? '<button class="pill" id="clearFiltersBtn">Clear ×</button>' : ''}
+    ${f.journal ? `<span class="pill active">📖 ${escapeHtml(f.journal)}</span>` : ''}
+    ${FEATURES.exportBibtex && State.results.length ? `
+      <div style="margin-left:auto;display:flex;gap:6px;">
+        <button class="pill" id="exportResultsBib">Export .bib</button>
+        <button class="pill" id="exportResultsRis">Export .ris</button>
+      </div>` : ''}
+  `;
+  document.getElementById('sortSelect').value = f.sort;
+  document.getElementById('sortSelect').addEventListener('change', e => {
+    State.filters.sort = e.target.value;
+    if (State.query && !State.diveContext) doSearch(State.query);
+  });
+  bar.querySelectorAll('.preset-btn').forEach(btn => {
+    const from = btn.dataset.from ? Number(btn.dataset.from) : null;
+    const to = btn.dataset.to ? Number(btn.dataset.to) : null;
+    if (f.year_from === from && f.year_to === to) btn.classList.add('active');
+    btn.addEventListener('click', () => {
+      State.filters = { ...State.filters, year_from: from, year_to: to, years: [] };
+      if (State.query && !State.diveContext) doSearch(State.query); else renderFilterBar();
+    });
+  });
+  const clearBtn = document.getElementById('clearFiltersBtn');
+  if (clearBtn) clearBtn.addEventListener('click', () => {
+    State.filters = { ...State.filters, year_from: null, year_to: null, years: [], journal: null };
+    if (State.query && !State.diveContext) doSearch(State.query); else renderFilterBar();
+  });
+  const bib = document.getElementById('exportResultsBib');
+  if (bib) bib.addEventListener('click', () => downloadText('results.bib', papersToBibtex(State.results), 'application/x-bibtex'));
+  const ris = document.getElementById('exportResultsRis');
+  if (ris) ris.addEventListener('click', () => downloadText('results.ris', papersToRis(State.results), 'application/x-research-info-systems'));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Rendering — Breadcrumb Bar
+// ═══════════════════════════════════════════════════════════════════════════
+function renderBreadcrumb() {
+  const bar = document.getElementById('breadcrumbBar');
+  const crumbs = [];
+  if (State.diveContext) {
+    const dc = State.diveContext;
+    const label = dc.type === 'author' ? `Papers by ${dc.author.name}` :
+      `${dc.type === 'references' ? 'References of' : dc.type === 'citations' ? 'Cited by' : 'Similar to'} "${(dc.paper.title || '').slice(0, 40)}"`;
+    crumbs.push(label);
+  }
+  if (!crumbs.length) { bar.innerHTML = ''; return; }
+  bar.innerHTML = (State.mapStack.length || State.diveContext ? '<button id="backBtn">← Back</button>' : '') +
+    crumbs.map((c, i) => `<span class="crumb${i === crumbs.length - 1 ? ' current' : ''}">${escapeHtml(c)}</span>`).join('');
+  const back = document.getElementById('backBtn');
+  if (back) back.addEventListener('click', goBack);
+}
+
+function goBack() {
+  if (State.mapStack.length) {
+    const prev = State.mapStack.pop();
+    State.results = prev.results; State.total = prev.results.length;
+    State.diveContext = prev.diveContext; State.mapSeed = prev.mapSeed;
+    renderAll();
+    return;
+  }
+  State.diveContext = null; State.results = []; State.total = 0; State.mapSeed = null;
+  doSearch(State.query);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Rendering — Paper List
+// ═══════════════════════════════════════════════════════════════════════════
+function currentResultSet() {
+  if (State.activeSection === 'library') return Store.listLibrary();
+  if (State.activeSection === 'reading') return Store.getReadingList();
+  if (State.activeSection === 'recent') return Store.getRecentPapers();
+  if (State.activeSection === 'collection' && State.activeCollection) {
+    return Store.listLibrary().filter(p => (p.collection_ids || []).includes(State.activeCollection.id));
+  }
+  return State.results;
+}
+
+function renderList() {
+  const pane = document.getElementById('listPane');
+  if (State.loading) { pane.innerHTML = '<div id="loadingIndicator"><div class="spinner"></div><div style="margin-top:8px;">Loading…</div></div>'; return; }
+  const papers = currentResultSet();
+  if (!papers.length) {
+    pane.innerHTML = '<div id="emptyState">🔍<div style="margin-top:8px;">' +
+      (State.activeSection === 'search' ? 'Search for papers above' : 'Nothing here yet') + '</div></div>';
+    return;
+  }
+  const compact = State.view === 'compact';
+  const savedIds = new Set(Store.listLibrary().map(p => p.id));
+  pane.innerHTML = papers.map(p => paperCardHtml(p, compact, savedIds.has(p.id))).join('');
+  pane.querySelectorAll('.paper-card').forEach(card => {
+    const id = card.dataset.id;
+    const paper = papers.find(p => p.id === id);
+    card.addEventListener('click', (e) => { if (!e.target.closest('.save-toggle') && !e.target.closest('.journal')) selectPaper(paper); });
+    const yearChip = card.querySelector('.year-chip');
+    if (yearChip) yearChip.addEventListener('click', (e) => { e.stopPropagation(); handleYearClick(paper.year); });
+    const journalBtn = card.querySelector('.journal');
+    if (journalBtn) journalBtn.addEventListener('click', (e) => { e.stopPropagation(); handleJournalClick(paper.journal); });
+    const saveBtn = card.querySelector('.save-toggle');
+    if (saveBtn) saveBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleSave(paper); });
+  });
+}
+
+function paperCardHtml(p, compact, saved) {
+  if (compact) {
+    return `<div class="paper-card compact" data-id="${p.id}">
+      <span class="nick-row">${escapeHtml(nicknameShort(p))} <span class="year-chip">${p.year || '?'}</span></span>
+      <span class="title">${escapeHtml(p.title)}</span>
+      <button class="save-toggle${saved ? ' saved' : ''}" title="${saved ? 'Remove from library' : 'Save to library'}">${saved ? '✓' : '+'}</button>
+    </div>`;
+  }
+  return `<div class="paper-card" data-id="${p.id}">
+    <div class="nick-row">${escapeHtml(nicknameShort(p))} <span class="year-chip">${p.year || '?'}</span></div>
+    <div class="title">${escapeHtml(p.title)}</div>
+    ${p.journal ? `<button class="journal">${escapeHtml(p.journal)}</button>` : ''}
+    <div class="foot-row">
+      ${p.citation_count ? `<span>📈 ${fmtCount(p.citation_count)} citations</span>` : ''}
+      ${p.open_access_url ? `<span class="oa-badge">● OA</span>` : ''}
+    </div>
+    <button class="save-toggle${saved ? ' saved' : ''}" title="${saved ? 'Remove from library' : 'Save to library'}">${saved ? '✓' : '+'}</button>
+  </div>`;
+}
+
+function toggleSave(paper) {
+  if (!FEATURES.library) return showToast('Library feature disabled');
+  const saved = Store.listLibrary().some(p => p.id === paper.id);
+  if (saved) Store.unsavePaper(paper.id); else Store.savePaper(paper);
+  renderAll();
+}
+
+function handleYearClick(year) {
+  State.filters = { ...State.filters, year_from: year, year_to: year, years: [] };
+  if (State.query && !State.diveContext) doSearch(State.query); else renderFilterBar();
+}
+function handleJournalClick(journal) {
+  State.filters = { ...State.filters, journal };
+  if (State.query && !State.diveContext) doSearch(State.query); else renderFilterBar();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Search / Dive-Deeper Actions
+// ═══════════════════════════════════════════════════════════════════════════
+async function doSearch(q, filters = State.filters) {
+  if (!FEATURES.search) return showError('Search is disabled (FEATURES.search = false)');
+  const trimmed = (q || '').trim();
+  if (!trimmed) return;
+  State.query = trimmed; State.diveContext = null; State.mapStack = []; State.mapSeed = null;
+  State.loading = true; State.error = null; State.selected = null; State.activeSection = 'search';
+  renderAll();
+  try {
+    const data = trimmed.startsWith('10.') ? { results: [await API.getByDoi(trimmed)], total: 1 } : await API.search(trimmed, 1, filters);
+    State.results = data.results; State.total = data.total;
+  } catch (e) {
+    State.error = e.message; showError(e.message);
+  } finally {
+    State.loading = false; renderAll();
+  }
+}
+
+async function diveDeeper(paper, type) {
+  if (!FEATURES.paperDetail) return;
+  Store.addRecentPaper(paper);
+  State.selected = null; State.mapSeed = paper; State.mapStack = [];
+  State.diveContext = { type, paper }; State.activeSection = 'search';
+  State.loading = true; State.error = null; renderAll();
+  try {
+    let data;
+    if (type === 'references') data = await API.getReferences(paper.id);
+    else if (type === 'citations') data = await API.getCitations(paper.id);
+    else data = await API.getSimilar(paper.id);
+    State.results = data.results; State.total = data.total ?? data.results.length;
+  } catch (e) { State.error = e.message; showError(e.message); State.results = []; }
+  finally { State.loading = false; renderAll(); }
+}
+
+async function diveByAuthor(author) {
+  if (!author || !author.id) return;
+  State.selected = null; State.mapSeed = null; State.mapStack = [];
+  State.diveContext = { type: 'author', author }; State.activeSection = 'search';
+  State.loading = true; State.error = null; renderAll();
+  try {
+    const data = await API.getAuthorWorks(author.id);
+    State.results = data.results; State.total = data.total ?? data.results.length;
+  } catch (e) { State.error = e.message; showError(e.message); State.results = []; }
+  finally { State.loading = false; renderAll(); }
+}
+
+function selectPaper(paper) {
+  State.selected = paper;
+  Store.addRecentPaper(paper);
+  renderDetail();
+  if (State.view === 'map' || State.view === 'split') renderMap();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Rendering — Paper Detail Panel
+// ═══════════════════════════════════════════════════════════════════════════
+function renderDetail() {
+  const pane = document.getElementById('detailPane');
+  if (!FEATURES.paperDetail || !State.selected) { pane.classList.remove('visible'); pane.innerHTML = ''; return; }
+  pane.classList.add('visible');
+  const p = State.selected;
+  const saved = Store.listLibrary().some(x => x.id === p.id);
+  const inReading = Store.getReadingList().some(x => x.id === p.id);
+  const cols = Store.listCollections();
+  const myCols = (Store.listLibrary().find(x => x.id === p.id) || {}).collection_ids || [];
+
+  const authorsHtml = (p.authorships && p.authorships.length ? p.authorships : (p.authors || []).map(n => ({ name: n })))
+    .slice(0, 8)
+    .map(a => a.id
+      ? `<span class="chip clickable" data-author-id="${a.id}" data-author-name="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>`
+      : `<span class="chip">${escapeHtml(a.name)}</span>`)
+    .join('');
+
+  pane.innerHTML = `
+    <div class="meta-row">
+      ${escapeHtml(nicknameShort(p))}
+      ${p.is_oa ? '<span class="oa-badge">● OA</span>' : ''}
+      ${p.doi ? `<a href="https://doi.org/${p.doi}" target="_blank" title="Open DOI">🔗</a>` : ''}
+      <button class="icon-btn" id="detailSaveBtn" style="margin-left:auto;width:26px;height:26px;" title="${saved ? 'Saved' : 'Save to library'}">${saved ? '✓' : '+'}</button>
+    </div>
+    <h2>${p.doi ? `<a href="https://doi.org/${p.doi}" target="_blank">${escapeHtml(p.title)}</a>` : escapeHtml(p.title)}</h2>
+    ${p.journal ? `<div class="journal-line">${escapeHtml(p.journal)}</div>` : ''}
+    <div class="chip-row">${authorsHtml}</div>
+
+    ${FEATURES.library ? `
+    <div class="detail-section-label">Your Library</div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <div style="position:relative;">
+        <button class="pill" id="collectionMenuBtn">Collection +</button>
+        <div id="collectionMenu" class="hidden" style="position:absolute;top:100%;left:0;margin-top:4px;background:var(--panel);border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.12);z-index:10;min-width:160px;">
+          ${cols.map(c => `<button class="nav-item" data-col-toggle="${c.id}" style="width:100%;"><span class="collection-dot" style="background:${c.color}"></span>${escapeHtml(c.name)} ${myCols.includes(c.id) ? '✓' : ''}</button>`).join('')}
+        </div>
+      </div>
+      ${FEATURES.readingList ? `<button class="pill${inReading ? ' active' : ''}" id="readingToggleBtn">🔖 ${inReading ? 'In reading list' : 'Add to reading list'}</button>` : ''}
+    </div>
+    <div class="chip-row">
+      ${myCols.map(cid => { const c = cols.find(x => x.id === cid); return c ? `<span class="chip">${escapeHtml(c.name)} <a href="#" data-remove-col="${c.id}">×</a></span>` : ''; }).join('')}
+    </div>` : ''}
+
+    ${p.abstract ? `<div class="detail-section-label">Abstract</div><div class="abstract-text">${escapeHtml(p.abstract)}</div>` : ''}
+    ${p.concepts && p.concepts.length ? `<div class="detail-section-label">Concepts</div><div class="chip-row">${p.concepts.map(c => `<span class="chip">${escapeHtml(c)}</span>`).join('')}</div>` : ''}
+
+    <div class="dive-footer">
+      <button class="dive-btn" data-dive="similar">⭐<span class="n">Similar</span></button>
+      <button class="dive-btn" data-dive="references"><span class="n">${p.reference_count || 0}</span>References</button>
+      <button class="dive-btn" data-dive="citations"><span class="n">${fmtCount(p.citation_count)}</span>Cited By</button>
+      ${FEATURES.citationMap ? '<button class="dive-btn" id="detailExploreMapBtn">🗺<span class="n">Map</span></button>' : ''}
+    </div>
+  `;
+
+  document.getElementById('detailSaveBtn').addEventListener('click', () => toggleSave(p));
+  pane.querySelectorAll('[data-dive]').forEach(btn => btn.addEventListener('click', () => diveDeeper(p, btn.dataset.dive)));
+  const exploreBtn = document.getElementById('detailExploreMapBtn');
+  if (exploreBtn) exploreBtn.addEventListener('click', () => exploreInMap(p));
+  pane.querySelectorAll('[data-author-id]').forEach(chip => chip.addEventListener('click', () =>
+    diveByAuthor({ id: chip.dataset.authorId, name: chip.dataset.authorName })));
+
+  const colMenuBtn = document.getElementById('collectionMenuBtn');
+  if (colMenuBtn) colMenuBtn.addEventListener('click', () => document.getElementById('collectionMenu').classList.toggle('hidden'));
+  pane.querySelectorAll('[data-col-toggle]').forEach(btn => btn.addEventListener('click', () => {
+    const cid = btn.dataset.colToggle;
+    if (!saved) Store.savePaper(p, cid);
+    else if (myCols.includes(cid)) Store.removeFromCollection(p.id, cid);
+    else Store.addToCollection(p.id, cid);
+    renderAll();
+  }));
+  pane.querySelectorAll('[data-remove-col]').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault(); Store.removeFromCollection(p.id, a.dataset.removeCol); renderAll();
+  }));
+  const readingBtn = document.getElementById('readingToggleBtn');
+  if (readingBtn) readingBtn.addEventListener('click', () => {
+    if (inReading) Store.removeFromReadingList(p.id); else Store.addToReadingList(p);
+    renderAll();
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: View Dispatch (verbose | compact | split | map) + Section Switch
+// ═══════════════════════════════════════════════════════════════════════════
+function renderAll() {
+  renderSidebar();
+  renderFilterBar();
+  renderBreadcrumb();
+  showError(State.error);
+
+  const listPane = document.getElementById('listPane');
+  const mapPane = document.getElementById('mapPane');
+  const pdfPane = document.getElementById('pdfPane');
+  const contentBody = document.getElementById('contentBody');
+
+  if (State.activeSection === 'pdf') {
+    listPane.style.display = 'none'; mapPane.classList.remove('visible'); pdfPane.style.display = 'block';
+    if (FEATURES.pdfLibrary) renderPdfLibrary(); else pdfPane.innerHTML = '<div class="feature-disabled-note">PDF library disabled (FEATURES.pdfLibrary = false)</div>';
+    document.getElementById('detailPane').classList.remove('visible');
+    return;
+  }
+  pdfPane.style.display = 'none';
+
+  const showMap = FEATURES.citationMap && (State.view === 'map' || State.view === 'split');
+  mapPane.classList.toggle('visible', showMap);
+  listPane.style.display = (State.view === 'map') ? 'none' : 'block';
+  listPane.classList.toggle('split', State.view === 'split');
+
+  renderList();
+  renderDetail();
+  if (showMap) renderMap();
+
+  document.querySelectorAll('#viewCompact,#viewVerbose,#viewSplit,#viewMap').forEach(b => b.classList.remove('active'));
+  document.getElementById('view' + State.view.charAt(0).toUpperCase() + State.view.slice(1)).classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Settings Modal
+// ═══════════════════════════════════════════════════════════════════════════
+function openSettingsModal() {
+  if (!FEATURES.settingsPanel) return showToast('Settings panel disabled');
+  const s = getSettings();
+  document.getElementById('settingMailto').value = s.mailto || DEFAULT_MAILTO;
+  document.getElementById('settingApiKey').value = s.apiKey || '';
+  refreshCacheStats();
+  document.getElementById('settingsModal').classList.add('open');
+}
+function closeSettingsModal() { document.getElementById('settingsModal').classList.remove('open'); }
+function refreshCacheStats() {
+  if (!FEATURES.cacheInspector) return;
+  const st = cacheStats();
+  document.getElementById('cacheStats').textContent = `${st.memEntries} in-memory · ${st.localStorageEntries} in localStorage`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Stubs for features implemented in later sections of this file.
+// Kept here so calls above never throw if those sections are trimmed out.
+// ═══════════════════════════════════════════════════════════════════════════
+function renderMap() { /* replaced by SECTION: Citation Map below */ }
+function exploreInMap() { showToast('Citation map not yet loaded'); }
+function renderPdfLibrary() { document.getElementById('pdfPane').innerHTML = '<div class="feature-disabled-note">PDF library section not yet loaded</div>'; }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Wiring & Init
+// ═══════════════════════════════════════════════════════════════════════════
+function initShell() {
+  document.getElementById('searchForm').addEventListener('submit', e => {
+    e.preventDefault();
+    doSearch(document.getElementById('searchInput').value);
+  });
+  document.getElementById('sidebarToggle').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
+
+  document.getElementById('viewCompact').addEventListener('click', () => { State.view = 'compact'; renderAll(); });
+  document.getElementById('viewVerbose').addEventListener('click', () => { State.view = 'verbose'; renderAll(); });
+  document.getElementById('viewSplit').addEventListener('click', () => { State.view = 'split'; renderAll(); });
+  document.getElementById('viewMap').addEventListener('click', () => { State.view = 'map'; renderAll(); });
+
+  document.querySelectorAll('.nav-item[data-section]').forEach(btn => btn.addEventListener('click', () => {
+    State.activeSection = btn.dataset.section; State.activeCollection = null; renderAll();
+  }));
+
+  document.getElementById('newCollectionBtn').addEventListener('click', () => document.getElementById('newCollectionForm').classList.toggle('hidden'));
+  document.getElementById('newCollectionCancel').addEventListener('click', () => document.getElementById('newCollectionForm').classList.add('hidden'));
+  document.getElementById('newCollectionCreate').addEventListener('click', () => {
+    const name = document.getElementById('newCollectionName').value.trim();
+    if (!name) return;
+    const colors = ['#374151', '#dc2626', '#d97706', '#059669', '#2563eb', '#7c3aed', '#db2777'];
+    Store.createCollection(name, colors[Math.floor(Math.random() * colors.length)]);
+    document.getElementById('newCollectionName').value = '';
+    document.getElementById('newCollectionForm').classList.add('hidden');
+    renderAll();
+  });
+
+  document.getElementById('exportBibtex').addEventListener('click', e => { e.preventDefault(); downloadText('library.bib', papersToBibtex(Store.listLibrary()), 'application/x-bibtex'); });
+  document.getElementById('exportRis').addEventListener('click', e => { e.preventDefault(); downloadText('library.ris', papersToRis(Store.listLibrary()), 'application/x-research-info-systems'); });
+
+  document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
+  document.getElementById('settingsCancel').addEventListener('click', closeSettingsModal);
+  document.getElementById('settingsModal').addEventListener('click', e => { if (e.target.id === 'settingsModal') closeSettingsModal(); });
+  document.getElementById('settingsSave').addEventListener('click', () => {
+    setSettings({
+      mailto: document.getElementById('settingMailto').value.trim() || DEFAULT_MAILTO,
+      apiKey: document.getElementById('settingApiKey').value.trim(),
+    });
+    closeSettingsModal();
+    showToast('Settings saved');
+  });
+  document.getElementById('clearCacheBtn').addEventListener('click', () => { cacheClearAll(); refreshCacheStats(); showToast('Cache cleared'); });
+
+  renderAll();
+}
+
+document.addEventListener('DOMContentLoaded', initShell);
+</script>
+</body>
+</html>
