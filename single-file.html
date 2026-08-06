@@ -205,8 +205,9 @@ select.pill { appearance: none; padding-right: 22px; }
 /* Map tooltip */
 #mapTooltip {
   position: absolute; background: #1a1a1a; color: #fff; padding: 8px 10px; border-radius: 6px;
-  font-size: 12px; max-width: 260px; pointer-events: none; display: none; z-index: 20; line-height: 1.4;
+  font-size: 12px; max-width: 260px; pointer-events: auto; display: none; z-index: 20; line-height: 1.4;
 }
+#mapTooltip .btn { color: #1a1a1a; }
 #mapControls { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 10; }
 #mapAxisPanel { position: absolute; top: 10px; left: 10px; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; display: flex; gap: 10px; }
 #mapAxisPanel select { font-size: 11px; }
@@ -270,6 +271,7 @@ progress { width: 100%; height: 8px; }
     <div id="contentBody">
       <div id="listPane"></div>
       <div id="mapPane">
+        <div id="mapPrevLayer"></div>
         <div id="mapAxisPanel"></div>
         <canvas id="mapCanvas"></canvas>
         <div id="mapTooltip"></div>
@@ -848,6 +850,7 @@ function renderBreadcrumb() {
   if (State.diveContext) {
     const dc = State.diveContext;
     const label = dc.type === 'author' ? `Papers by ${dc.author.name}` :
+      dc.type === 'explore' ? `Exploring "${(dc.paper.title || '').slice(0, 40)}"` :
       `${dc.type === 'references' ? 'References of' : dc.type === 'citations' ? 'Cited by' : 'Similar to'} "${(dc.paper.title || '').slice(0, 40)}"`;
     crumbs.push(label);
   }
@@ -1139,9 +1142,276 @@ function refreshCacheStats() {
 // SECTION: Stubs for features implemented in later sections of this file.
 // Kept here so calls above never throw if those sections are trimmed out.
 // ═══════════════════════════════════════════════════════════════════════════
-function renderMap() { /* replaced by SECTION: Citation Map below */ }
-function exploreInMap() { showToast('Citation map not yet loaded'); }
 function renderPdfLibrary() { document.getElementById('pdfPane').innerHTML = '<div class="feature-disabled-note">PDF library section not yet loaded</div>'; }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: Citation Map (Canvas)
+// A reduced-but-faithful port of the React app's CitationMap.jsx: X = year,
+// Y = citation (or reference) count, pan + zoom camera, hover tooltip,
+// click-to-drill with a blurred snapshot of the previous layer behind it
+// (up to 2 layers, matching the original README's documented behavior) and
+// a Back button (wired in the Breadcrumb section above via goBack()).
+// Not ported from the original (documented, not silently dropped): the
+// author-node ring layer, per-node prefetch arrow buttons, and the label
+// collision-avoidance placement algorithm — this map draws plain "Last, Year"
+// labels next to each node instead.
+// ═══════════════════════════════════════════════════════════════════════════
+const MapCam = { x: 0, y: 0, z: 1, targetX: 0, targetY: 0, targetZ: 1, dragging: false };
+const MapAxis = { yLog: true };
+let mapNodesLayout = [];   // cached node layout for the current frame: [{paper, x, y, r, isSeed}]
+let mapHoverNode = null;
+let mapRafHandle = null;
+let mapListenersBound = false;
+
+function currentMapNodes() {
+  const seed = State.mapSeed;
+  const others = State.results.filter(p => !seed || p.id !== seed.id);
+  return { seed, others };
+}
+
+function mapValueFor(paper, mode) {
+  if (mode === 'citations') return paper.citation_count || 0;
+  if (mode === 'references') return paper.reference_count || 0;
+  return paper.year || 0; // 'year'
+}
+
+function buildMapLayout(canvas) {
+  const { seed, others } = currentMapNodes();
+  const all = seed ? [seed, ...others] : others;
+  if (!all.length) { mapNodesLayout = []; return; }
+  const PAD = 60;
+  const W = canvas.width, H = canvas.height;
+  const years = all.map(p => p.year || 0).filter(Boolean);
+  const cites = all.map(p => p.citation_count || 0);
+  const minY = Math.min(...years, new Date().getFullYear()), maxY = Math.max(...years, minY + 1);
+  const minC = 0, maxC = Math.max(...cites, 1);
+  const normX = (p) => years.length ? ((p.year || minY) - minY) / Math.max(1, (maxY - minY)) : 0.5;
+  const normYval = (p) => {
+    const v = p.citation_count || 0;
+    if (!MapAxis.yLog) return v / maxC;
+    return Math.log1p(v) / Math.log1p(maxC || 1);
+  };
+  const maxCiteAll = Math.max(...all.map(p => p.citation_count || 0), 1);
+  mapNodesLayout = all.map((p, i) => {
+    const nx = PAD + normX(p) * (W - PAD * 2);
+    const ny = H - PAD - normYval(p) * (H - PAD * 2);
+    const isSeed = seed && p.id === seed.id;
+    const r = isSeed ? 20 : 6 + (Math.log1p(p.citation_count || 0) / Math.log1p(maxCiteAll)) * 14;
+    return { paper: p, x: nx, y: ny, r, isSeed };
+  });
+}
+
+function mapWorldToScreen(x, y) {
+  return { x: x * MapCam.z + MapCam.x, y: y * MapCam.z + MapCam.y };
+}
+function mapScreenToWorld(x, y) {
+  return { x: (x - MapCam.x) / MapCam.z, y: (y - MapCam.y) / MapCam.z };
+}
+
+function drawMapFrame() {
+  const canvas = document.getElementById('mapCanvas');
+  if (!canvas || !canvas.isConnected) return;
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.getBoundingClientRect();
+  if (canvas.width !== rect.width || canvas.height !== rect.height) {
+    canvas.width = Math.max(1, rect.width); canvas.height = Math.max(1, rect.height);
+    buildMapLayout(canvas);
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // ease camera toward target
+  MapCam.x += (MapCam.targetX - MapCam.x) * 0.18;
+  MapCam.y += (MapCam.targetY - MapCam.y) * 0.18;
+  MapCam.z += (MapCam.targetZ - MapCam.z) * 0.18;
+
+  ctx.save();
+  ctx.translate(MapCam.x, MapCam.y);
+  ctx.scale(MapCam.z, MapCam.z);
+
+  const { seed } = currentMapNodes();
+  const invZ = 1 / MapCam.z;
+
+  // Edges: star from seed to each other node; cross-edges where referenced_works overlap.
+  const idSet = new Set(mapNodesLayout.map(n => n.paper.id));
+  ctx.lineWidth = 1 * invZ;
+  mapNodesLayout.forEach(n => {
+    if (seed && !n.isSeed) {
+      const s = mapNodesLayout.find(x => x.isSeed);
+      if (s) { ctx.strokeStyle = '#d1d5db'; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(n.x, n.y); ctx.stroke(); }
+    }
+    (n.paper.referenced_works || []).forEach(rid => {
+      if (idSet.has(rid) && rid !== n.paper.id) {
+        const target = mapNodesLayout.find(x => x.paper.id === rid);
+        if (target) { ctx.strokeStyle = '#c7d2fe'; ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(target.x, target.y); ctx.stroke(); }
+      }
+    });
+  });
+
+  // Nodes
+  mapNodesLayout.forEach(n => {
+    const hovered = mapHoverNode && mapHoverNode.paper.id === n.paper.id;
+    const selected = State.selected && State.selected.id === n.paper.id;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.fillStyle = n.isSeed ? '#3b82f6' : (hovered ? '#059669' : '#10b981');
+    ctx.fill();
+    if (selected || hovered) { ctx.lineWidth = 2.5 * invZ; ctx.strokeStyle = '#1d4ed8'; ctx.stroke(); }
+    // label
+    ctx.fillStyle = '#1a1a1a';
+    ctx.font = `${11 * invZ}px -apple-system,sans-serif`;
+    ctx.fillText(nicknameShort(n.paper), n.x + n.r + 4 * invZ, n.y + 4 * invZ);
+  });
+
+  ctx.restore();
+}
+
+function mapLoop() {
+  drawMapFrame();
+  mapRafHandle = requestAnimationFrame(mapLoop);
+}
+
+function mapHitTest(clientX, clientY) {
+  const canvas = document.getElementById('mapCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const sx = clientX - rect.left, sy = clientY - rect.top;
+  const w = mapScreenToWorld(sx, sy);
+  let best = null, bestD = Infinity;
+  mapNodesLayout.forEach(n => {
+    const d = Math.hypot(w.x - n.x, w.y - n.y);
+    if (d <= n.r + 6 && d < bestD) { bestD = d; best = n; }
+  });
+  return best;
+}
+
+function fitMapCamera() {
+  const canvas = document.getElementById('mapCanvas');
+  if (!canvas || !mapNodesLayout.length) { MapCam.targetX = 0; MapCam.targetY = 0; MapCam.targetZ = 1; return; }
+  const xs = mapNodesLayout.map(n => n.x), ys = mapNodesLayout.map(n => n.y);
+  const minX = Math.min(...xs) - 40, maxX = Math.max(...xs) + 40;
+  const minY = Math.min(...ys) - 40, maxY = Math.max(...ys) + 40;
+  const w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
+  const z = Math.min(canvas.width / w, canvas.height / h, 2.2) || 1;
+  MapCam.targetZ = Math.max(0.35, z);
+  MapCam.targetX = canvas.width / 2 - ((minX + maxX) / 2) * MapCam.targetZ;
+  MapCam.targetY = canvas.height / 2 - ((minY + maxY) / 2) * MapCam.targetZ;
+}
+
+function renderMapAxisPanel() {
+  const panel = document.getElementById('mapAxisPanel');
+  panel.innerHTML = `
+    <label><input type="checkbox" id="yLogToggle" ${MapAxis.yLog ? 'checked' : ''}> log-scale citations (Y)</label>
+    <span style="color:var(--text-faint);">X: publication year</span>
+  `;
+  document.getElementById('yLogToggle').addEventListener('change', (e) => {
+    MapAxis.yLog = e.target.checked;
+    buildMapLayout(document.getElementById('mapCanvas'));
+  });
+}
+
+function renderMap() {
+  if (!FEATURES.citationMap) { document.getElementById('mapPane').innerHTML = '<div class="feature-disabled-note">Citation map disabled (FEATURES.citationMap = false)</div>'; return; }
+  const canvas = document.getElementById('mapCanvas');
+  buildMapLayout(canvas);
+  fitMapCamera();
+  renderMapAxisPanel();
+
+  const prevLayer = document.getElementById('mapPrevLayer');
+  const lastSnap = State.mapStack.length ? State.mapStack[State.mapStack.length - 1].snapshot : null;
+  if (lastSnap) { prevLayer.style.backgroundImage = `url(${lastSnap})`; prevLayer.style.backgroundSize = 'cover'; prevLayer.style.display = 'block'; }
+  else { prevLayer.style.display = 'none'; }
+
+  if (!mapRafHandle) mapLoop();
+  if (!mapListenersBound) bindMapListeners();
+}
+
+let tooltipPinned = false;
+
+function bindMapListeners() {
+  mapListenersBound = true;
+  const canvas = document.getElementById('mapCanvas');
+  let dragStart = null;
+
+  canvas.addEventListener('mousedown', (e) => { MapCam.dragging = true; dragStart = { x: e.clientX, y: e.clientY, camX: MapCam.targetX, camY: MapCam.targetY }; });
+  window.addEventListener('mouseup', () => { MapCam.dragging = false; dragStart = null; });
+  canvas.addEventListener('mousemove', (e) => {
+    if (MapCam.dragging && dragStart) {
+      MapCam.targetX = dragStart.camX + (e.clientX - dragStart.x);
+      MapCam.targetY = dragStart.camY + (e.clientY - dragStart.y);
+      MapCam.x = MapCam.targetX; MapCam.y = MapCam.targetY;
+      return;
+    }
+    const hit = mapHitTest(e.clientX, e.clientY);
+    mapHoverNode = hit;
+    const tooltip = document.getElementById('mapTooltip');
+    if (hit) {
+      const rect = canvas.getBoundingClientRect();
+      const screen = mapWorldToScreen(hit.x, hit.y);
+      tooltip.style.left = (screen.x + 14) + 'px';
+      tooltip.style.top = (screen.y - 10) + 'px';
+      tooltip.style.display = 'block';
+      tooltip.innerHTML = `<b>${escapeHtml(hit.paper.title.slice(0, 90))}</b><br>${escapeHtml(nicknameShort(hit.paper))} · ${fmtCount(hit.paper.citation_count)} citations
+        ${FEATURES.mapDrillDown ? `<div style="margin-top:6px;display:flex;gap:4px;">
+          <button class="btn" style="font-size:11px;padding:3px 7px;" id="tipDrillRefs">→ References</button>
+          <button class="btn" style="font-size:11px;padding:3px 7px;" id="tipDrillCites">→ Citations</button>
+        </div>` : ''}`;
+      const refsBtn = document.getElementById('tipDrillRefs');
+      const citesBtn = document.getElementById('tipDrillCites');
+      if (refsBtn) refsBtn.addEventListener('click', (ev) => { ev.stopPropagation(); drillInto(hit.paper, 'references'); });
+      if (citesBtn) citesBtn.addEventListener('click', (ev) => { ev.stopPropagation(); drillInto(hit.paper, 'citations'); });
+    } else {
+      tooltip.style.display = 'none';
+    }
+  });
+  canvas.addEventListener('mouseleave', () => {
+    // Give the cursor a beat to reach the floating tooltip (it overlaps the
+    // canvas visually but is a DOM sibling, so leaving the canvas toward the
+    // tooltip fires this first) before tearing it down.
+    setTimeout(() => { if (!tooltipPinned) { mapHoverNode = null; document.getElementById('mapTooltip').style.display = 'none'; } }, 120);
+  });
+  const tooltipEl = document.getElementById('mapTooltip');
+  tooltipEl.addEventListener('mouseenter', () => { tooltipPinned = true; });
+  tooltipEl.addEventListener('mouseleave', () => { tooltipPinned = false; mapHoverNode = null; tooltipEl.style.display = 'none'; });
+  canvas.addEventListener('click', (e) => {
+    const hit = mapHitTest(e.clientX, e.clientY);
+    if (hit) selectPaper(hit.paper);
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.88;
+    MapCam.targetZ = Math.min(10, Math.max(0.15, MapCam.targetZ * factor));
+  }, { passive: false });
+
+  document.getElementById('mapZoomIn').addEventListener('click', () => { MapCam.targetZ = Math.min(10, MapCam.targetZ * 1.3); });
+  document.getElementById('mapZoomOut').addEventListener('click', () => { MapCam.targetZ = Math.max(0.15, MapCam.targetZ * 0.77); });
+  document.getElementById('mapFit').addEventListener('click', fitMapCamera);
+
+  new ResizeObserver(() => buildMapLayout(canvas)).observe(canvas);
+}
+
+async function drillInto(node, type) {
+  if (!FEATURES.mapDrillDown) return showToast('Map drill-down disabled');
+  const canvas = document.getElementById('mapCanvas');
+  let snapshot = null;
+  try { snapshot = canvas.toDataURL(); } catch { /* canvas tainted or empty — skip snapshot */ }
+  State.mapStack.push({ results: State.results, diveContext: State.diveContext, mapSeed: State.mapSeed, snapshot });
+  if (State.mapStack.length > 2) State.mapStack.shift(); // up to 2 layers deep
+  State.mapSeed = node;
+  State.diveContext = { type, paper: node };
+  State.loading = true; renderAll();
+  try {
+    const data = type === 'references' ? await API.getReferences(node.id) : await API.getCitations(node.id);
+    State.results = data.results; State.total = data.total ?? data.results.length;
+  } catch (e) { showError(e.message); State.results = []; }
+  finally { State.loading = false; renderAll(); }
+}
+
+function exploreInMap(paper) {
+  if (!FEATURES.citationMap) return showToast('Citation map disabled');
+  State.mapSeed = paper; State.mapStack = []; State.results = []; State.total = 0;
+  State.diveContext = { type: 'explore', paper };
+  State.view = 'map';
+  renderAll();
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION: Wiring & Init
