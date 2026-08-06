@@ -1113,14 +1113,17 @@ function renderAll() {
   }
   pdfPane.style.display = 'none';
 
-  const showMap = FEATURES.citationMap && (State.view === 'map' || State.view === 'split');
-  mapPane.classList.toggle('visible', showMap);
-  listPane.style.display = (State.view === 'map') ? 'none' : 'block';
+  const wantsMap = State.view === 'map' || State.view === 'split';
+  mapPane.classList.toggle('visible', wantsMap);
+  listPane.style.display = (State.view === 'map' && FEATURES.citationMap) ? 'none' : 'block';
   listPane.classList.toggle('split', State.view === 'split');
 
   renderList();
   renderDetail();
-  if (showMap) renderMap();
+  if (wantsMap) {
+    if (FEATURES.citationMap) renderMap();
+    else mapPane.innerHTML = '<div class="feature-disabled-note">Citation map disabled (FEATURES.citationMap = false)</div>';
+  }
 
   document.querySelectorAll('#viewCompact,#viewVerbose,#viewSplit,#viewMap').forEach(b => b.classList.remove('active'));
   document.getElementById('view' + State.view.charAt(0).toUpperCase() + State.view.slice(1)).classList.add('active');
