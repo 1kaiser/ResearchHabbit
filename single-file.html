@@ -1,3 +1,31 @@
+<!--
+  ResearchHabbit — single-file build
+  ===================================
+  A self-contained port of this repo's React+FastAPI app into one HTML file:
+  no build step, no bundler, no server — open it directly in a browser.
+  Talks straight to api.openalex.org from client-side JS (CORS-enabled,
+  no key required; the polite-pool "mailto" is the closest thing OpenAlex
+  has to a key — a working default is baked in, editable via Settings ⚙).
+
+  What's included: search, DOI lookup, references/citations/similar/author
+  dive-deeper, a canvas citation map with pan/zoom + click-to-drill (blurred
+  snapshot of the previous layer + Back button), a paper detail panel,
+  library/collections/reading-list (localStorage, replacing the SQLite
+  backend), BibTeX/RIS export, a two-tier response cache (in-memory +
+  localStorage, mirrors the backend's TTL scheme), and a PDF Library backed
+  by the File System Access API with a working fallback where that's
+  unsupported (see the PDF Library section comment below for the tradeoff).
+
+  What's deliberately NOT ported (documented, not silently dropped — see
+  each SECTION's own comment for why): the Semantic Scholar source switch,
+  the map's author-node ring layer, per-node prefetch arrow buttons, and
+  label collision-avoidance placement.
+
+  Structure: the <script> below is organized into commented
+  "SECTION: ..." blocks, each guarded by its own FEATURES.* flag (see the
+  FEATURES object at the top of the script) so any capability can be
+  understood, edited, or turned off in isolation.
+-->
 <!DOCTYPE html>
 <html lang="en">
 <head>
