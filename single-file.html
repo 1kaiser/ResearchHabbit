@@ -288,6 +288,11 @@ progress { width: 100%; height: 8px; }
     <div id="sidebarFooter">
       <a href="#" id="exportBibtex">Export library · BibTeX</a>
       <a href="#" id="exportRis">Export library · RIS</a>
+      <!-- SECTION: State Export / Import — full app-state backup, the missing
+           counterpart to the BibTeX/RIS export above (see FEATURES.stateBackup) -->
+      <a href="#" id="exportState">Export state · JSON</a>
+      <a href="#" id="importState">Import state · JSON</a>
+      <input type="file" id="importStateInput" accept="application/json" style="display:none;">
       <span>Powered by <a href="https://openalex.org" target="_blank">OpenAlex</a></span>
     </div>
   </div>
@@ -368,6 +373,7 @@ const FEATURES = {
   collections:      true,   // named collections
   readingList:      true,   // bookmark / reading list
   exportBibtex:     true,   // BibTeX / RIS export
+  stateBackup:      true,   // full app-state export/import (JSON) — see "State Export / Import" section
   pdfLibrary:       true,   // local PDF folder via File System Access API
   settingsPanel:    true,   // settings modal (mailto / api key / toggles)
   cacheInspector:   true,   // cache size + clear-cache UI inside Settings
@@ -747,6 +753,76 @@ function downloadText(filename, text, mime) {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SECTION: State Export / Import
+// This file has no backend DB — everything Store manages (library,
+// collections, reading list, recently-found) plus Settings (mailto/api key)
+// lives in localStorage. BibTeX/RIS above only exports the library's
+// citation-relevant fields; this is the full-fidelity counterpart: one JSON
+// file that round-trips the entire app state, so opening this same HTML on
+// a different browser/machine and importing it picks up exactly where you
+// left off. Mirrors the React app's results.json Export/Import.
+// ═══════════════════════════════════════════════════════════════════════════
+const STATE_BACKUP_APP_ID = 'researchhabbit-single-file';
+const STATE_BACKUP_VERSION = 1;
+
+function buildStateBackup() {
+  return {
+    app: STATE_BACKUP_APP_ID,
+    version: STATE_BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    library: Store.listLibrary(),
+    collections: Store.listCollections(),
+    readingList: Store.getReadingList(),
+    recentPapers: Store.getRecentPapers(),
+    settings: getSettings(),
+  };
+}
+
+function exportStateJSON() {
+  downloadText('researchhabbit-state.json', JSON.stringify(buildStateBackup(), null, 2), 'application/json');
+}
+
+// Validates shape only — does not touch localStorage. Returns an error
+// string, or null if `data` is safe to restore.
+function validateStateBackup(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 'not a JSON object';
+  if (!Array.isArray(data.library)) return 'missing/invalid "library" array';
+  if (!Array.isArray(data.collections)) return 'missing/invalid "collections" array';
+  if (!Array.isArray(data.readingList)) return 'missing/invalid "readingList" array';
+  if (data.recentPapers !== undefined && !Array.isArray(data.recentPapers)) return 'invalid "recentPapers" array';
+  if (data.settings !== undefined && (typeof data.settings !== 'object' || Array.isArray(data.settings))) return 'invalid "settings" object';
+  return null;
+}
+
+// Restores a validated backup into localStorage. Only ever called after
+// validateStateBackup() passed, so a bad file never partially overwrites
+// what's already there.
+function restoreStateBackup(data) {
+  Store._write(LS_LIBRARY_KEY, data.library);
+  Store._write(LS_COLLECTIONS_KEY, data.collections);
+  Store._write(LS_READING_KEY, data.readingList);
+  Store._write(LS_RECENT_PAPERS_KEY, data.recentPapers || []);
+  if (data.settings) setSettings(data.settings);
+}
+
+function importStateFromFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let data;
+    try { data = JSON.parse(reader.result); }
+    catch { showToast('Import failed: not valid JSON.', 4000); return; }
+    const err = validateStateBackup(data);
+    if (err) { showToast(`Import failed: ${err}.`, 4000); return; }
+    restoreStateBackup(data);
+    showToast(`State imported: ${data.library.length} library papers, ${data.collections.length} collections.`, 4000);
+    renderAll();
+  };
+  reader.onerror = () => showToast('Import failed: could not read that file.', 4000);
+  reader.readAsText(file);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1772,6 +1848,15 @@ function initShell() {
 
   document.getElementById('exportBibtex').addEventListener('click', e => { e.preventDefault(); downloadText('library.bib', papersToBibtex(Store.listLibrary()), 'application/x-bibtex'); });
   document.getElementById('exportRis').addEventListener('click', e => { e.preventDefault(); downloadText('library.ris', papersToRis(Store.listLibrary()), 'application/x-research-info-systems'); });
+
+  if (FEATURES.stateBackup) {
+    document.getElementById('exportState').addEventListener('click', e => { e.preventDefault(); exportStateJSON(); });
+    document.getElementById('importState').addEventListener('click', e => { e.preventDefault(); document.getElementById('importStateInput').click(); });
+    document.getElementById('importStateInput').addEventListener('change', e => {
+      importStateFromFile(e.target.files[0]);
+      e.target.value = '';  // allow re-importing the same filename later
+    });
+  }
 
   document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
   document.getElementById('settingsCancel').addEventListener('click', closeSettingsModal);
