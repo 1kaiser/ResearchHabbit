@@ -71,6 +71,7 @@ export default function App() {
   const [recentSearches, setRecentSearches] = useState([])
 
   const inputRef = useRef(null)
+  const importInputRef = useRef(null)  // hidden <input type="file"> proxied by the Import button
 
   const loadLibrary = useCallback(async () => {
     const [lib, cols, rl] = await Promise.all([
@@ -503,6 +504,42 @@ export default function App() {
     URL.revokeObjectURL(url)
   }
 
+  // Counterpart to handleExportJSON — load a previously exported results.json
+  // back into `results` so the user can continue browsing/mapping those papers
+  // exactly as if they'd just searched for them. Triggered by a hidden
+  // <input type="file"> whose click() is proxied by the Import button.
+  function handleImportJSONFile(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''  // allow re-importing the same filename later
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      let data
+      try {
+        data = JSON.parse(reader.result)
+      } catch {
+        setError('Import failed: not valid JSON.')
+        return
+      }
+      if (!Array.isArray(data)) {
+        setError('Import failed: expected a JSON array of papers (as produced by Export).')
+        return
+      }
+      const shaped = data.filter(p => p && typeof p === 'object' && typeof p.id !== 'undefined' && typeof p.title === 'string')
+      if (!shaped.length) {
+        setError('Import failed: no paper-shaped objects found in that file.')
+        return
+      }
+      setError(null)
+      setResults(shaped)
+      setTotal(shaped.length)
+      setActiveSection('search')
+      setSelected(null)
+    }
+    reader.onerror = () => setError('Import failed: could not read that file.')
+    reader.readAsText(file)
+  }
+
   // ── Computed ─────────────────────────────────────────────────────────────────
   const showHome    = activeSection === 'home'
   const showExplore = activeSection === 'explore' && !!exploreGraph
@@ -708,6 +745,25 @@ export default function App() {
               </svg>
               Export
             </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json"
+              style={{ display: 'none' }}
+              onChange={handleImportJSONFile}
+            />
+            <button
+              className="project-btn"
+              onClick={() => importInputRef.current?.click()}
+              title="Import a results JSON file previously produced by Export"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 8 12 3 17 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              Import
+            </button>
             <div className="avatar">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
@@ -814,6 +870,25 @@ export default function App() {
               <line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
             Export
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json"
+            style={{ display: 'none' }}
+            onChange={handleImportJSONFile}
+          />
+          <button
+            className="project-btn"
+            onClick={() => importInputRef.current?.click()}
+            title="Import a results JSON file previously produced by Export"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 8 12 3 17 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            Import
           </button>
           <div className="avatar">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
