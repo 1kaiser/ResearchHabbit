@@ -4,7 +4,7 @@ A local, single-user academic literature discovery tool powered by [OpenAlex](ht
 
 Inspired by ResearchRabbit — built from scratch with a FastAPI backend, React frontend, and a custom Canvas citation map.
 
-> **Just want to try it with zero setup?** Open [`single-file.html`](single-file.html) directly in a browser —
+> **Live Demo & Single-File App**: Try it directly at **[https://1kaiser.github.io/ResearchHabbit/](https://1kaiser.github.io/ResearchHabbit/)** or open [`single-file.html`](single-file.html) locally in any browser —
 > no build step, no server, talks straight to OpenAlex. See [`single-file.html`'s own header comments](single-file.html)
 > for what's included/omitted vs. the full app (PDF Library needs Chrome/Edge for live folder access; Firefox/Safari
 > get a working fallback with a stated limitation).

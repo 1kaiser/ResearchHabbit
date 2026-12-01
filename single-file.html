@@ -4,8 +4,8 @@
   A self-contained port of this repo's React+FastAPI app into one HTML file:
   no build step, no bundler, no server — open it directly in a browser.
   Talks straight to api.openalex.org from client-side JS (CORS-enabled,
-  no key required; the polite-pool "mailto" is the closest thing OpenAlex
-  has to a key — a working default is baked in, editable via Settings ⚙).
+  no key required; optional personal API key or contact email can be
+  configured via Settings ⚙).
 
   What's included: search, DOI lookup, references/citations/similar/author
   dive-deeper, a canvas citation map with pan/zoom + click-to-drill (blurred
@@ -31,7 +31,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ResearchHabbit — Single File</title>
+<link rel="icon" href="data:,">
+<title>ResearchHabbit — OpenAlex Literature Discovery &amp; Citation Map</title>
 <style>
 /* ═══════════════════════════════════════════════════════════════════════════
    SECTION: Global Styles
@@ -249,12 +250,18 @@ progress { width: 100%; height: 8px; }
 
 .hidden { display: none !important; }
 .feature-disabled-note { font-size: 12px; color: var(--text-faint); font-style: italic; padding: 10px; }
+.starter-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; max-width: 560px; margin-left: auto; margin-right: auto; }
+.starter-chip { border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; color: var(--text-dim); cursor: pointer; }
+.starter-chip:hover { border-color: var(--accent); color: var(--accent); background: #eff6ff; }
+.refs-list { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: var(--text); }
+.refs-list li { margin-bottom: 8px; }
 </style>
 </head>
 <body>
 
 <div id="topbar">
   <button id="sidebarToggle" class="icon-btn" title="Toggle sidebar">☰</button>
+  <a id="homeBackLink" href="https://1kaiser.github.io/" title="Back to 1kaiser.github.io" style="font-size:12.5px;font-weight:500;white-space:nowrap;padding:4px 8px;border:1px solid var(--border);border-radius:6px;color:var(--accent);text-decoration:none;">← 1kaiser.github.io</a>
   <div class="brand">🐇 ResearchHabbit <span style="font-weight:400;color:var(--text-faint);font-size:11px;">single-file</span></div>
   <form id="searchForm">
     <input id="searchInput" type="text" placeholder="Search 250M+ papers, or paste a DOI…" autocomplete="off">
@@ -265,6 +272,7 @@ progress { width: 100%; height: 8px; }
   <button id="viewVerbose" class="icon-btn active" title="Detailed list">☰</button>
   <button id="viewSplit" class="icon-btn" title="Split: list + map">⬓</button>
   <button id="viewMap" class="icon-btn" title="Citation map">◉</button>
+  <button id="refsBtn" class="btn" style="padding:5px 10px;font-size:12px;white-space:nowrap;" title="Sources, citations &amp; credits">References</button>
   <button id="settingsBtn" class="icon-btn" title="Settings">⚙</button>
 </div>
 
@@ -326,14 +334,14 @@ progress { width: 100%; height: 8px; }
   <div class="modal-box">
     <h3>⚙ Settings</h3>
     <div class="field-group">
-      <label>OpenAlex polite-pool email (mailto)</label>
-      <input type="email" id="settingMailto" placeholder="you@example.com">
-      <div class="field-hint">A working default is pre-filled. Change it to your own email to use your own polite-pool identity — this is the closest thing OpenAlex has to an API key; it's free and optional.</div>
+      <label>OpenAlex API key (optional — free $1/day personal budget)</label>
+      <input type="text" id="settingApiKey" placeholder="leave blank unless you have one">
+      <div class="field-hint">Without a key, requests share a free $0.10/day IP budget. A free OpenAlex key at <a href="https://openalex.org/settings/api" target="_blank" rel="noopener">openalex.org/settings/api</a> gives you $1/day.</div>
     </div>
     <div class="field-group">
-      <label>OpenAlex API key (optional, for premium rate limits)</label>
-      <input type="text" id="settingApiKey" placeholder="leave blank unless you have one">
-      <div class="field-hint">Not required. Only set this if OpenAlex has issued you a premium key.</div>
+      <label>Contact email / mailto (optional)</label>
+      <input type="email" id="settingMailto" placeholder="you@example.com">
+      <div class="field-hint">Optional identifier sent to OpenAlex (no longer required for rate limits).</div>
     </div>
     <div id="settingsFeatureToggles"></div>
     <div class="field-group" style="margin-top:10px;">
@@ -349,6 +357,23 @@ progress { width: 100%; height: 8px; }
     <div class="modal-actions">
       <button class="btn" id="settingsCancel">Cancel</button>
       <button class="btn primary" id="settingsSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- References Modal -->
+<div class="modal-overlay" id="refsModal">
+  <div class="modal-box" style="width:520px;">
+    <h3>📚 References &amp; Attribution</h3>
+    <ul class="refs-list">
+      <li><strong>OpenAlex</strong> — Priem, J., Piwowar, H., &amp; Orr, R. (2022). <em>OpenAlex: A fully-open index of scholarly works, authors, venues, institutions, and concepts.</em> <a href="https://arxiv.org/abs/2205.01833" target="_blank" rel="noopener">arXiv:2205.01833</a> · <a href="https://openalex.org" target="_blank" rel="noopener">openalex.org</a> (CC0 metadata, live REST API <code>https://api.openalex.org</code>).</li>
+      <li><strong>ResearchRabbit</strong> — Workflow &amp; interactive citation-map inspiration (<a href="https://www.researchrabbit.ai" target="_blank" rel="noopener">researchrabbit.ai</a>).</li>
+      <li><strong>WICG File System Access API &amp; WHATWG Compression Streams</strong> — Browser-native <code>showDirectoryPicker()</code> and <code>DecompressionStream('deflate')</code> for zero-server local PDF DOI extraction.</li>
+      <li><strong>Citation Export Formats</strong> — BibTeX (Patashnik, 1988) and Research Information Systems (RIS) specification.</li>
+      <li><strong>Source Repository</strong> — <a href="https://github.com/1kaiser/ResearchHabbit" target="_blank" rel="noopener">1kaiser/ResearchHabbit</a> (<code>single-file.html</code>, deployed via GitHub Actions Pages).</li>
+    </ul>
+    <div class="modal-actions">
+      <button class="btn primary" id="refsClose">Close</button>
     </div>
   </div>
 </div>
@@ -389,10 +414,10 @@ const FEATURES = {
 // SECTION: Constants & Settings
 // ═══════════════════════════════════════════════════════════════════════════
 const OPENALEX = 'https://api.openalex.org';
-const DEFAULT_MAILTO = '21mce312@nith.ac.in';   // "the provided default openalex key" — a working polite-pool email baked in
+const DEFAULT_MAILTO = '';
 const WORK_SELECT = 'id,doi,display_name,publication_year,publication_date,cited_by_count,' +
   'referenced_works_count,authorships,primary_location,abstract_inverted_index,open_access,' +
-  'concepts,related_works,referenced_works,type,biblio,ids,topics,keywords';
+  'concepts,related_works,referenced_works,type,biblio,ids,topics,keywords,primary_topic';
 const LS_SETTINGS_KEY = 'rh1_settings';
 const LS_LIBRARY_KEY  = 'rh1_library';
 const LS_COLLECTIONS_KEY = 'rh1_collections';
@@ -408,8 +433,8 @@ function setSettings(patch) {
   localStorage.setItem(LS_SETTINGS_KEY, JSON.stringify(s));
   return s;
 }
-function getMailto()  { return getSettings().mailto  || DEFAULT_MAILTO; }
-function getApiKey()  { return getSettings().apiKey  || ''; }
+function getMailto()  { return (getSettings().mailto || '').trim(); }
+function getApiKey()  { return (getSettings().apiKey || '').trim(); }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION: LocalStorage Cache Layer
@@ -490,7 +515,9 @@ function reconstructAbstract(inv) {
 
 async function oaGet(path, params = {}, ttl = CACHE_TTL_DEFAULT) {
   if (!FEATURES.search) throw new Error('Search feature is disabled (FEATURES.search = false)');
-  const p = { mailto: getMailto(), ...params };
+  const p = { ...params };
+  const mailto = getMailto();
+  if (mailto) p.mailto = mailto;
   const apiKey = getApiKey();
   if (apiKey) p.api_key = apiKey;
   const cacheKey = OPENALEX + path + '|' + JSON.stringify(Object.entries(p).sort());
@@ -1001,8 +1028,23 @@ function renderList() {
   if (State.loading) { pane.innerHTML = '<div id="loadingIndicator"><div class="spinner"></div><div style="margin-top:8px;">Loading…</div></div>'; return; }
   const papers = currentResultSet();
   if (!papers.length) {
-    pane.innerHTML = '<div id="emptyState">🔍<div style="margin-top:8px;">' +
-      (State.activeSection === 'search' ? 'Search for papers above' : 'Nothing here yet') + '</div></div>';
+    if (State.activeSection === 'search' && !State.query && !State.diveContext) {
+      const starters = [
+        'Flash drought',
+        'Graph Attention Networks',
+        '10.1175/jhm-d-18-0198.1',
+        'Global digital elevation model'
+      ];
+      pane.innerHTML = `<div id="emptyState">🔍<div style="margin-top:8px;">Search 250M+ OpenAlex works, paste a DOI, or try a starter query:</div><div class="starter-chips">${starters.map(q => `<button type="button" class="starter-chip" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div></div>`;
+      pane.querySelectorAll('.starter-chip').forEach(btn => btn.addEventListener('click', () => {
+        const q = btn.dataset.q;
+        document.getElementById('searchInput').value = q;
+        doSearch(q);
+      }));
+    } else {
+      pane.innerHTML = '<div id="emptyState">🔍<div style="margin-top:8px;">' +
+        (State.activeSection === 'search' ? 'No matching papers found' : 'Nothing here yet') + '</div></div>';
+    }
     return;
   }
   const compact = State.view === 'compact';
@@ -1068,7 +1110,8 @@ async function doSearch(q, filters = State.filters) {
   State.loading = true; State.error = null; State.selected = null; State.activeSection = 'search';
   renderAll();
   try {
-    const data = trimmed.startsWith('10.') ? { results: [await API.getByDoi(trimmed)], total: 1 } : await API.search(trimmed, 1, filters);
+    const doiMatch = trimmed.match(/^(?:(?:https?:\/\/)?(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)$/i);
+    const data = doiMatch ? { results: [await API.getByDoi(doiMatch[1])], total: 1 } : await API.search(trimmed, 1, filters);
     State.results = data.results; State.total = data.total;
   } catch (e) {
     State.error = e.message; showError(e.message);
@@ -1239,12 +1282,14 @@ function renderAll() {
 function openSettingsModal() {
   if (!FEATURES.settingsPanel) return showToast('Settings panel disabled');
   const s = getSettings();
-  document.getElementById('settingMailto').value = s.mailto || DEFAULT_MAILTO;
+  document.getElementById('settingMailto').value = s.mailto || '';
   document.getElementById('settingApiKey').value = s.apiKey || '';
   refreshCacheStats();
   document.getElementById('settingsModal').classList.add('open');
 }
 function closeSettingsModal() { document.getElementById('settingsModal').classList.remove('open'); }
+function openRefsModal() { document.getElementById('refsModal').classList.add('open'); }
+function closeRefsModal() { document.getElementById('refsModal').classList.remove('open'); }
 function refreshCacheStats() {
   if (!FEATURES.cacheInspector) return;
   const st = cacheStats();
@@ -1858,12 +1903,21 @@ function initShell() {
     });
   }
 
+  document.getElementById('refsBtn').addEventListener('click', openRefsModal);
+  document.getElementById('refsClose').addEventListener('click', closeRefsModal);
+  document.getElementById('refsModal').addEventListener('click', e => { if (e.target.id === 'refsModal') closeRefsModal(); });
   document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
   document.getElementById('settingsCancel').addEventListener('click', closeSettingsModal);
   document.getElementById('settingsModal').addEventListener('click', e => { if (e.target.id === 'settingsModal') closeSettingsModal(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeSettingsModal();
+      closeRefsModal();
+    }
+  });
   document.getElementById('settingsSave').addEventListener('click', () => {
     setSettings({
-      mailto: document.getElementById('settingMailto').value.trim() || DEFAULT_MAILTO,
+      mailto: document.getElementById('settingMailto').value.trim(),
       apiKey: document.getElementById('settingApiKey').value.trim(),
     });
     closeSettingsModal();
@@ -1883,6 +1937,13 @@ function initShell() {
   }
 
   renderAll();
+
+  const initParams = new URLSearchParams(location.search);
+  const initQ = (initParams.get('q') || initParams.get('doi') || '').trim();
+  if (initQ) {
+    document.getElementById('searchInput').value = initQ;
+    doSearch(initQ);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', initShell);
